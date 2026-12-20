@@ -30,6 +30,11 @@ class MainActivity : ComponentActivity() {
     /** What to do once the camera permission is granted. */
     private var afterPermission: () -> Unit = {}
 
+    private val updater by lazy { Updater(this) }
+    private lateinit var updateButton: android.widget.Button
+    private var pendingRelease: Updater.Release? = null
+    private var downloading = false
+
     private val prefs by lazy { getSharedPreferences("lobby", Context.MODE_PRIVATE) }
 
     private val permissionRequest =
@@ -76,7 +81,53 @@ class MainActivity : ComponentActivity() {
         modeGroup.setOnCheckedChangeListener { _, _ -> updateRoomVisibility() }
         updateRoomVisibility()
 
+        updateButton = findViewById(R.id.updateButton)
+        updateButton.setOnClickListener { startUpdate() }
+        findViewById<TextView>(R.id.versionLabel).text =
+            "Version ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})"
+
         findViewById<View>(R.id.startButton).setOnClickListener { onStartPressed() }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Look for a newer build each time the lobby opens (also after allowing installs in Settings).
+        if (!downloading) {
+            updater.checkForUpdate { release ->
+                pendingRelease = release
+                updateButton.text = "Update available (build ${release.build}). Tap to install"
+                updateButton.isEnabled = true
+                updateButton.visibility = View.VISIBLE
+            }
+        }
+    }
+
+    private fun startUpdate() {
+        val release = pendingRelease ?: return
+        if (!updater.ensureInstallAllowed()) {
+            toast("Allow LensTag to install updates, then come back and tap Update again.")
+            return
+        }
+        downloading = true
+        updateButton.isEnabled = false
+        updateButton.text = "Downloading… 0%"
+        updater.downloadAndInstall(
+            release,
+            onProgress = { pct ->
+                updateButton.text = if (pct >= 100) "Opening installer…" else "Downloading… $pct%"
+                if (pct >= 100) {
+                    downloading = false
+                    updateButton.isEnabled = true
+                    updateButton.text = "Install update (build ${release.build})"
+                }
+            },
+            onError = { msg ->
+                downloading = false
+                updateButton.isEnabled = true
+                updateButton.text = "Update failed: tap to retry"
+                toast("Update download failed ($msg). Check your internet and try again.")
+            },
+        )
     }
 
     private fun showOutfit() {

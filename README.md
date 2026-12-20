@@ -8,7 +8,7 @@ LensTag is an Android game that turns your phone into a laser-tag blaster. Aim t
 2. Download **LensTag.apk** from the newest release.
 3. Open the downloaded file and tap **Install**. Android may ask you to allow installing apps from your browser first: allow it, then go back and install.
 
-A new build is made automatically every time the code changes. To update, install the newer APK over the old one.
+A new build is made automatically every time the code changes. **Updating is built in:** when a newer build exists, a green **Update available** button appears at the top of the app's start screen. Tap it, and the first time allow LensTag to install apps when Android asks. It downloads the new version and opens the installer. Your name and outfit scan are kept. (Builds 1 and 2 don't have the button yet, so install build 3 or later from Releases once by hand.)
 
 ## How to play
 

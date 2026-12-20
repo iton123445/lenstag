@@ -13,6 +13,8 @@ android {
         targetSdk = 35
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
         versionName = "0.1.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
+        // Where the in-app updater looks for new builds (GitHub sets this on its builders).
+        buildConfigField("String", "UPDATE_REPO", "\"${System.getenv("GITHUB_REPOSITORY") ?: "iton123445/lenstag"}\"")
         // Real phones only (skips emulator chips) to keep the download small.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
@@ -33,6 +35,10 @@ android {
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName("debug")
         }
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     compileOptions {

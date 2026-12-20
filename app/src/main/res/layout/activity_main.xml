@@ -11,6 +11,16 @@
         android:orientation="vertical"
         android:padding="20dp">
 
+        <Button
+            android:id="@+id/updateButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:backgroundTint="#FF43A047"
+            android:textColor="#FFFFFFFF"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -118,5 +128,13 @@
             android:textColor="#99FFFFFF"
             android:textSize="13sp"
             android:text="How to play\n• Every player scans their own outfit. Any clothes work, but players should look different from each other.\n• Aim the crosshair at another player's body and press FIRE. Volume buttons and Bluetooth camera remotes also fire.\n• 100 health. Pistol does 25 damage, rifle does 12 but fires fast.\n• When you're out you come back after 10 seconds. First to 10 tags wins.\n• Only play with people who know they're in the game, in a safe private space." />
+
+        <TextView
+            android:id="@+id/versionLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:textColor="#66FFFFFF"
+            android:textSize="12sp" />
     </LinearLayout>
 </ScrollView>
