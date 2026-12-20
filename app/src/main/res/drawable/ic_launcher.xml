@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Crosshair on a dark red disc. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:fillColor="#FF1B1B1B" android:pathData="M54,4a50,50 0,1 1,0 100a50,50 0,1 1,0 -100z" />
+    <path android:strokeColor="#FFFF5252" android:strokeWidth="6" android:fillColor="#00000000"
+        android:pathData="M54,26a28,28 0,1 1,0 56a28,28 0,1 1,0 -56z" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="5"
+        android:pathData="M54,14L54,40M54,68L54,94M14,54L40,54M68,54L94,54" />
+    <path android:fillColor="#FFFF5252" android:pathData="M54,49a5,5 0,1 1,0 10a5,5 0,1 1,0 -10z" />
+</vector>

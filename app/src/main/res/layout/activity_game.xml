@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#FF000000">
+
+    <androidx.camera.view.PreviewView
+        android:id="@+id/preview"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <com.lenstag.game.HudView
+        android:id="@+id/hud"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <TextView
+        android:id="@+id/exitButton"
+        style="@style/HudButton"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_gravity="top|end"
+        android:layout_margin="12dp"
+        android:text="✕"
+        android:textSize="20sp" />
+
+    <TextView
+        android:id="@+id/swapButton"
+        style="@style/HudButton"
+        android:layout_width="72dp"
+        android:layout_height="72dp"
+        android:layout_gravity="bottom|start"
+        android:layout_marginStart="16dp"
+        android:layout_marginBottom="104dp"
+        android:text="SWAP"
+        android:textSize="13sp" />
+
+    <TextView
+        android:id="@+id/reloadButton"
+        style="@style/HudButton"
+        android:layout_width="72dp"
+        android:layout_height="72dp"
+        android:layout_gravity="bottom|start"
+        android:layout_margin="16dp"
+        android:text="RELOAD"
+        android:textSize="12sp" />
+
+    <TextView
+        android:id="@+id/fireButton"
+        style="@style/HudButton"
+        android:layout_width="120dp"
+        android:layout_height="120dp"
+        android:layout_gravity="bottom|end"
+        android:layout_margin="20dp"
+        android:text="FIRE"
+        android:textSize="22sp" />
+</FrameLayout>

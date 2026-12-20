@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#FF121212"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="20dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="LENSTAG"
+            android:textColor="#FFFF5252"
+            android:textSize="40sp"
+            android:textStyle="bold"
+            android:letterSpacing="0.15" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="20dp"
+            android:text="Laser tag with your phone camera"
+            android:textColor="#B3FFFFFF"
+            android:textSize="15sp" />
+
+        <TextView style="@style/Label" android:text="Your name" />
+        <EditText
+            android:id="@+id/nameInput"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:inputType="textPersonName|textCapWords"
+            android:maxLength="16"
+            android:textColor="#FFFFFFFF"
+            android:textColorHint="#66FFFFFF"
+            android:hint="Player" />
+
+        <TextView style="@style/Label" android:text="Your shirt color (wear a plain shirt or vest in this color)" />
+        <LinearLayout
+            android:id="@+id/colorRow"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:orientation="horizontal" />
+        <TextView
+            android:id="@+id/colorLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:textColor="#FFFFFFFF"
+            android:textSize="14sp" />
+
+        <TextView style="@style/Label" android:text="Starting weapon (you can swap during the game)" />
+        <RadioGroup
+            android:id="@+id/weaponGroup"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+            <RadioButton android:id="@+id/weaponPistol" style="@style/Choice" android:text="Pistol" />
+            <RadioButton android:id="@+id/weaponRifle" style="@style/Choice" android:text="Rifle" />
+        </RadioGroup>
+
+        <TextView style="@style/Label" android:text="How to connect" />
+        <RadioGroup
+            android:id="@+id/modeGroup"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+            <RadioButton android:id="@+id/modePractice" style="@style/Choice" android:text="Practice (just me, no connection)" />
+            <RadioButton android:id="@+id/modeLan" style="@style/Choice" android:text="Same Wi-Fi / hotspot (LAN)" />
+            <RadioButton android:id="@+id/modeNearby" style="@style/Choice" android:text="Bluetooth / Nearby (no internet needed)" />
+            <RadioButton android:id="@+id/modeOnline" style="@style/Choice" android:text="Internet (mobile data or any Wi-Fi)" />
+        </RadioGroup>
+
+        <TextView style="@style/Label" android:text="Room code (everyone in the match types the same code)" />
+        <EditText
+            android:id="@+id/roomInput"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:inputType="textCapCharacters"
+            android:maxLength="12"
+            android:textColor="#FFFFFFFF"
+            android:textColorHint="#66FFFFFF"
+            android:hint="e.g. TIGER42" />
+
+        <Button
+            android:id="@+id/startButton"
+            android:layout_width="match_parent"
+            android:layout_height="64dp"
+            android:layout_marginTop="24dp"
+            android:backgroundTint="#FFFF5252"
+            android:text="START"
+            android:textColor="#FFFFFFFF"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:lineSpacingExtra="4dp"
+            android:textColor="#99FFFFFF"
+            android:textSize="13sp"
+            android:text="How to play\n• Every player picks a different shirt color and wears it.\n• Aim the crosshair at another player's body and press FIRE. Volume buttons and Bluetooth camera remotes also fire.\n• 100 health. Pistol does 25 damage, rifle does 12 but fires fast.\n• When you're out you come back after 10 seconds. First to 10 tags wins.\n• Only play with people who know they're in the game, in a safe private space." />
+    </LinearLayout>
+</ScrollView>

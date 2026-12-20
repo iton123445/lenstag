@@ -1,0 +1,101 @@
+package com.lenstag.core
+
+import java.net.URLDecoder
+import java.net.URLEncoder
+
+/**
+ * Messages sent between phones. They travel the same way over Wi-Fi LAN,
+ * Bluetooth (Nearby) and the internet, as one short text line:
+ * `LT1;<type>;<room>;<fields...>` with every field URL-encoded.
+ */
+sealed class Msg {
+    /** Sent every second: "I'm here, this is my state". */
+    data class Hello(
+        val id: String,
+        val name: String,
+        val color: TeamColor,
+        val hp: Int,
+        val kills: Int,
+        val deaths: Int,
+        val alive: Boolean,
+    ) : Msg()
+
+    /**
+     * Shooter -> everyone: "I hit player [to]". The victim's phone applies the damage.
+     * [shot] numbers each shot so a message delivered twice is only counted once.
+     */
+    data class Hit(val from: String, val to: String, val damage: Int, val weapon: String, val shot: Int = 0) : Msg()
+
+    /** Victim -> everyone: "I was eliminated by [by]". */
+    data class Died(val id: String, val by: String) : Msg()
+
+    /** "I'm leaving the match." */
+    data class Bye(val id: String) : Msg()
+
+    companion object {
+        private const val PREFIX = "LT1"
+
+        private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+        private fun dec(s: String) = URLDecoder.decode(s, "UTF-8")
+
+        fun encode(room: String, msg: Msg): String {
+            val fields: List<String> = when (msg) {
+                is Hello -> listOf(
+                    "hello", msg.id, msg.name, msg.color.name, msg.hp.toString(),
+                    msg.kills.toString(), msg.deaths.toString(), if (msg.alive) "1" else "0",
+                )
+                is Hit -> listOf("hit", msg.from, msg.to, msg.damage.toString(), msg.weapon, msg.shot.toString())
+                is Died -> listOf("died", msg.id, msg.by)
+                is Bye -> listOf("bye", msg.id)
+            }
+            val type = fields.first()
+            return (listOf(PREFIX, type, enc(room)) + fields.drop(1).map(::enc)).joinToString(";")
+        }
+
+        /** Returns (room, message) or null for anything that isn't a valid message. */
+        fun decode(wire: String): Pair<String, Msg>? = try {
+            val p = wire.trim().split(";")
+            if (p.size < 3 || p[0] != PREFIX) {
+                null
+            } else {
+                val room = dec(p[2])
+                val f = p.drop(3).map(::dec)
+                val msg: Msg? = when (p[1]) {
+                    "hello" -> if (f.size == 7) {
+                        Hello(
+                            f[0], f[1], TeamColor.fromName(f[2]) ?: return null,
+                            f[3].toInt(), f[4].toInt(), f[5].toInt(), f[6] == "1",
+                        )
+                    } else null
+                    "hit" -> if (f.size == 5) Hit(f[0], f[1], f[2].toInt(), f[3], f[4].toInt()) else null
+                    "died" -> if (f.size == 2) Died(f[0], f[1]) else null
+                    "bye" -> if (f.size == 1) Bye(f[0]) else null
+                    else -> null
+                }
+                msg?.let { room to it }
+            }
+        } catch (e: IllegalArgumentException) {
+            // Includes NumberFormatException and bad URL escapes.
+            null
+        }
+    }
+}
+
+/**
+ * Drops a message seen again within [windowMs]. Broadcast networks can deliver
+ * the same line more than once (several network interfaces, retries), and a
+ * repeated hit or tag must not count twice.
+ */
+class Deduper(private val windowMs: Long = 5_000) {
+    private val seen = LinkedHashMap<String, Long>()
+
+    fun firstTime(wire: String, now: Long): Boolean {
+        val it = seen.entries.iterator()
+        while (it.hasNext()) {
+            if (now - it.next().value > windowMs) it.remove() else break
+        }
+        if (seen.containsKey(wire)) return false
+        seen[wire] = now
+        return true
+    }
+}
