@@ -16,7 +16,6 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
-import com.lenstag.core.TeamColor
 import com.lenstag.core.Weapons
 import com.lenstag.game.net.Mode
 
@@ -24,11 +23,12 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var nameInput: EditText
     private lateinit var roomInput: EditText
-    private lateinit var colorRow: LinearLayout
-    private lateinit var colorLabel: TextView
+    private lateinit var outfitSwatches: LinearLayout
+    private lateinit var outfitLabel: TextView
     private lateinit var weaponGroup: RadioGroup
     private lateinit var modeGroup: RadioGroup
-    private var color = TeamColor.RED
+    /** What to do once the camera permission is granted. */
+    private var afterPermission: () -> Unit = {}
 
     private val prefs by lazy { getSharedPreferences("lobby", Context.MODE_PRIVATE) }
 
@@ -39,23 +39,25 @@ class MainActivity : ComponentActivity() {
             } else if (results.values.any { !it }) {
                 toast("Bluetooth/Nearby needs the requested permissions. Try another connection type, or allow them in Settings.")
             } else {
-                launchGame()
+                afterPermission()
             }
         }
+
+    private val scanLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { showOutfit() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
         nameInput = findViewById(R.id.nameInput)
         roomInput = findViewById(R.id.roomInput)
-        colorRow = findViewById(R.id.colorRow)
-        colorLabel = findViewById(R.id.colorLabel)
+        outfitSwatches = findViewById(R.id.outfitSwatches)
+        outfitLabel = findViewById(R.id.outfitLabel)
         weaponGroup = findViewById(R.id.weaponGroup)
         modeGroup = findViewById(R.id.modeGroup)
 
         nameInput.setText(prefs.getString("name", ""))
         roomInput.setText(prefs.getString("room", ""))
-        color = TeamColor.fromName(prefs.getString("color", "") ?: "") ?: TeamColor.RED
         weaponGroup.check(if (prefs.getString("weapon", "") == Weapons.RIFLE.name) R.id.weaponRifle else R.id.weaponPistol)
         modeGroup.check(
             when (prefs.getString("mode", "")) {
@@ -65,35 +67,51 @@ class MainActivity : ComponentActivity() {
                 else -> R.id.modePractice
             },
         )
-        buildColorButtons()
+        showOutfit()
+        findViewById<View>(R.id.scanButton).setOnClickListener {
+            withPermissions(listOf(Manifest.permission.CAMERA)) {
+                scanLauncher.launch(Intent(this, ScanActivity::class.java))
+            }
+        }
         modeGroup.setOnCheckedChangeListener { _, _ -> updateRoomVisibility() }
         updateRoomVisibility()
 
         findViewById<View>(R.id.startButton).setOnClickListener { onStartPressed() }
     }
 
-    private fun buildColorButtons() {
-        colorRow.removeAllViews()
+    private fun showOutfit() {
+        outfitSwatches.removeAllViews()
+        val outfit = ScanActivity.savedOutfit(this)
         val dp = resources.displayMetrics.density
-        for (c in TeamColor.entries) {
+        for (c in outfit?.swatches().orEmpty()) {
             val v = View(this)
-            val selected = c == color
             v.background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(c.argb)
-                setStroke(((if (selected) 4 else 1) * dp).toInt(), if (selected) 0xFFFFFFFF.toInt() else 0x55FFFFFF)
+                setColor(c)
+                setStroke((2 * dp).toInt(), 0xFFFFFFFF.toInt())
             }
-            v.contentDescription = c.label
-            v.layoutParams = LinearLayout.LayoutParams(0, (40 * dp).toInt(), 1f).apply {
+            v.layoutParams = LinearLayout.LayoutParams((32 * dp).toInt(), (32 * dp).toInt()).apply {
                 marginEnd = (6 * dp).toInt()
             }
-            v.setOnClickListener {
-                color = c
-                buildColorButtons()
-            }
-            colorRow.addView(v)
+            outfitSwatches.addView(v)
         }
-        colorLabel.text = "Selected: ${color.label}"
+        outfitLabel.text = if (outfit == null) {
+            "Not scanned yet. Scan before every match (clothes change!)."
+        } else {
+            "Scanned. Rescan if you change clothes."
+        }
+    }
+
+    private fun withPermissions(perms: List<String>, then: () -> Unit) {
+        val missing = perms.filter {
+            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isEmpty()) {
+            then()
+        } else {
+            afterPermission = then
+            permissionRequest.launch(missing.toTypedArray())
+        }
     }
 
     private fun selectedMode() = when (modeGroup.checkedRadioButtonId) {
@@ -114,18 +132,18 @@ class MainActivity : ComponentActivity() {
             roomInput.error = "Pick a room code and share it with the other players"
             return
         }
+        if (mode != Mode.PRACTICE && ScanActivity.savedOutfit(this) == null) {
+            toast("Scan your outfit first, so other phones can recognise you.")
+            return
+        }
         prefs.edit()
             .putString("name", nameInput.text.toString().trim())
             .putString("room", roomInput.text.toString().trim())
-            .putString("color", color.name)
             .putString("weapon", if (weaponGroup.checkedRadioButtonId == R.id.weaponRifle) Weapons.RIFLE.name else Weapons.PISTOL.name)
             .putString("mode", mode.name)
             .apply()
 
-        val missing = requiredPermissions(mode).filter {
-            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
-        }
-        if (missing.isEmpty()) launchGame() else permissionRequest.launch(missing.toTypedArray())
+        withPermissions(requiredPermissions(mode)) { launchGame() }
     }
 
     private fun requiredPermissions(mode: Mode): List<String> {
@@ -151,7 +169,7 @@ class MainActivity : ComponentActivity() {
         startActivity(
             Intent(this, GameActivity::class.java)
                 .putExtra(GameActivity.EXTRA_NAME, name)
-                .putExtra(GameActivity.EXTRA_COLOR, color.name)
+                .putExtra(GameActivity.EXTRA_OUTFIT, ScanActivity.savedOutfit(this)?.encode())
                 .putExtra(GameActivity.EXTRA_WEAPON, prefs.getString("weapon", Weapons.PISTOL.name))
                 .putExtra(GameActivity.EXTRA_MODE, selectedMode().name)
                 .putExtra(GameActivity.EXTRA_ROOM, roomInput.text.toString().trim().uppercase()),

@@ -1,6 +1,6 @@
 # LensTag: laser tag with your phone camera
 
-LensTag is an Android game that turns your phone into a laser-tag blaster. Aim the camera's crosshair at another player and pull the trigger. The phone detects the person's body, reads the color of their shirt to work out who they are, and takes health off them. No guns, no lasers: just phones and colored shirts.
+LensTag is an Android game that turns your phone into a laser-tag blaster. Aim the camera's crosshair at another player and pull the trigger. The phone detects the person's body, recognises their outfit to work out who they are, and takes health off them. No guns, no lasers: just phones and the clothes you're wearing.
 
 ## Install it on your phone
 
@@ -12,13 +12,13 @@ A new build is made automatically every time the code changes. To update, instal
 
 ## How to play
 
-1. Every player wears a **plain shirt or vest in a strong color**, a different color for each player (red, orange, yellow, green, cyan, blue, purple or pink). Cheap colored sports bibs work great.
-2. Open LensTag, type your name, tap your shirt color and choose a weapon.
+1. Open LensTag, type your name and tap **Scan my outfit**. Hold the phone out at arm's length so your shoulders and chest are in view and keep still for a moment (or tap *Flip camera* and let a friend scan you). Any clothes work, including black, white, grey and two-tone tops, but **players must look different from each other**. If two outfits are too alike, the game warns you.
+2. Choose a weapon. Rescan whenever you change clothes.
 3. Choose how to connect (everyone in the match must choose the same option and room code):
 
    | Option | When to use it |
    |---|---|
-   | **Practice** | Alone: try aiming and check that the app reads your friends' shirt colors. |
+   | **Practice** | Alone: try aiming. Point it at yourself in a mirror, or at a friend, to see how closely the outfit it reads matches your scan. |
    | **Same Wi-Fi / hotspot (LAN)** | Everyone is on the same Wi-Fi, or on one player's phone hotspot. Fastest. |
    | **Bluetooth / Nearby** | No Wi-Fi and no internet: phones link directly over Bluetooth and Wi-Fi Direct. Best for 2 to 4 players close together. |
    | **Internet** | Mobile data or any Wi-Fi. Pick an unusual room code, because the free message server is public. |
@@ -36,8 +36,8 @@ A new build is made automatically every time the code changes. To update, instal
 
 ## Tips for reliable hits
 
-- The person's **shoulders and chest** must be in view, so the app can read the shirt color. A label above the person shows what the app sees.
-- Plain, bright shirts work best. Avoid black, white, grey and busy patterns. Play in good light.
+- The person's **shoulders and chest** must be in view, so the app can read their outfit. A label above the person shows who the app thinks it is.
+- Outfits that clearly differ work best (for example red vs black vs white vs blue). Scan in the same kind of light you'll play in.
 - The app tracks one person at a time (whoever is most visible), so aim at people one at a time.
 - Gun-shaped phone holders for AR games make aiming much more fun.
 
@@ -47,10 +47,10 @@ Only play with people who know they're in the game, in a private space such as a
 
 ## How it works (for developers)
 
-- `core/`: the game rules in plain Kotlin, with unit tests. Covers health, respawns, weapons, shirt-color matching and network messages. Run the tests with `./gradlew :core:test` (they also run without the Android SDK: `./gradlew -PcoreOnly :core:test`).
+- `core/`: the game rules in plain Kotlin, with unit tests. Covers health, respawns, weapons, outfit fingerprints and network messages. Run the tests with `./gradlew :core:test` (they also run without the Android SDK: `./gradlew -PcoreOnly :core:test`).
 - `app/`: the Android app.
   - **Camera and body detection:** CameraX and ML Kit pose detection run on the phone, offline.
-  - **Who was hit:** the color of the torso between the shoulders and hips is matched to the colors of the players in the match.
+  - **Who was hit:** each player scans their own outfit, a color histogram of the upper and lower chest that includes black, grey and white. Phones share these scans. A shot compares the outfit under the crosshair with every scan, and only counts a hit when one player is clearly the closest.
   - **Fairness:** each phone owns its own health. A shooter sends "I hit Blue"; the victim's phone applies the damage and announces when it's tagged. This needs no central server.
   - **Connections:** UDP broadcast for LAN, Google Nearby Connections for Bluetooth, and a public MQTT broker for internet play.
 - `.github/workflows/build.yml`: GitHub Actions tests the code, builds the APK and publishes it to Releases on every push to `main`.

@@ -39,14 +39,28 @@
             android:textColorHint="#66FFFFFF"
             android:hint="Player" />
 
-        <TextView style="@style/Label" android:text="Your shirt color (wear a plain shirt or vest in this color)" />
+        <TextView style="@style/Label" android:text="Your outfit (scan what you're wearing today)" />
         <LinearLayout
-            android:id="@+id/colorRow"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:orientation="horizontal" />
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+            <LinearLayout
+                android:id="@+id/outfitSwatches"
+                android:layout_width="0dp"
+                android:layout_height="36dp"
+                android:layout_weight="1"
+                android:gravity="center_vertical"
+                android:orientation="horizontal" />
+            <Button
+                android:id="@+id/scanButton"
+                android:layout_width="wrap_content"
+                android:layout_height="52dp"
+                android:text="Scan my outfit" />
+        </LinearLayout>
         <TextView
-            android:id="@+id/colorLabel"
+            android:id="@+id/outfitLabel"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
@@ -103,6 +117,6 @@
             android:lineSpacingExtra="4dp"
             android:textColor="#99FFFFFF"
             android:textSize="13sp"
-            android:text="How to play\n• Every player picks a different shirt color and wears it.\n• Aim the crosshair at another player's body and press FIRE. Volume buttons and Bluetooth camera remotes also fire.\n• 100 health. Pistol does 25 damage, rifle does 12 but fires fast.\n• When you're out you come back after 10 seconds. First to 10 tags wins.\n• Only play with people who know they're in the game, in a safe private space." />
+            android:text="How to play\n• Every player scans their own outfit. Any clothes work, but players should look different from each other.\n• Aim the crosshair at another player's body and press FIRE. Volume buttons and Bluetooth camera remotes also fire.\n• 100 health. Pistol does 25 damage, rifle does 12 but fires fast.\n• When you're out you come back after 10 seconds. First to 10 tags wins.\n• Only play with people who know they're in the game, in a safe private space." />
     </LinearLayout>
 </ScrollView>

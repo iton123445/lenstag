@@ -3,7 +3,7 @@ package com.lenstag.core
 class Player(
     val id: String,
     var name: String,
-    var color: TeamColor,
+    var outfit: Outfit,
 ) {
     var hp: Int = Game.MAX_HP
     var kills: Int = 0
@@ -11,7 +11,7 @@ class Player(
     var alive: Boolean = true
     var lastSeen: Long = 0
 
-    fun toHello() = Msg.Hello(id, name, color, hp, kills, deaths, alive)
+    fun toHello() = Msg.Hello(id, name, outfit, hp, kills, deaths, alive)
 }
 
 /**
@@ -21,7 +21,7 @@ class Player(
  * victim's phone applies the damage and announces its own death. That keeps
  * the game working with no central server, over any connection.
  */
-class Game(myId: String, myName: String, myColor: TeamColor) {
+class Game(myId: String, myName: String, myOutfit: Outfit) {
     companion object {
         const val MAX_HP = 100
         const val RESPAWN_MS = 10_000L
@@ -30,7 +30,7 @@ class Game(myId: String, myName: String, myColor: TeamColor) {
         const val KILLS_TO_WIN = 10
     }
 
-    val me = Player(myId, myName, myColor)
+    val me = Player(myId, myName, myOutfit)
     private val others = LinkedHashMap<String, Player>()
     private var respawnAt = -1L
     private var protectedUntil = 0L
@@ -41,10 +41,13 @@ class Game(myId: String, myName: String, myColor: TeamColor) {
 
     fun others(): List<Player> = others.values.toList()
     fun allPlayers(): List<Player> = listOf(me) + others.values
-    fun colorsInPlay(): List<TeamColor> = others.values.map { it.color }.distinct()
-    fun targetForColor(color: TeamColor): Player? = others.values.firstOrNull { it.color == color && it.alive }
+
+    /** The living player wearing the outfit seen under the crosshair, if it's clear who it is. */
+    fun targetForOutfit(seen: Outfit): Player? =
+        Outfit.bestMatch(seen, others.values.filter { it.alive }.map { it to it.outfit })?.first
     fun nameOf(id: String): String = if (id == me.id) me.name else others[id]?.name ?: "?"
-    fun colorClash(): Boolean = others.values.any { it.color == me.color }
+    /** Someone else's outfit looks so much like mine that hits could go to the wrong person. */
+    fun outfitClash(): Boolean = others.values.any { it.outfit.distance(me.outfit) <= Outfit.SAME_PERSON_MAX }
     fun winner(): Player? = allPlayers().firstOrNull { it.kills >= KILLS_TO_WIN }
     fun respawnInMs(now: Long): Long? = if (me.alive) null else (respawnAt - now).coerceAtLeast(0)
     fun isProtected(now: Long) = me.alive && now < protectedUntil
@@ -54,9 +57,9 @@ class Game(myId: String, myName: String, myColor: TeamColor) {
         when (msg) {
             is Msg.Hello -> {
                 if (msg.id == me.id) return emptyList()
-                val p = others.getOrPut(msg.id) { Player(msg.id, msg.name, msg.color) }
+                val p = others.getOrPut(msg.id) { Player(msg.id, msg.name, msg.outfit) }
                 p.name = msg.name
-                p.color = msg.color
+                p.outfit = msg.outfit
                 p.hp = msg.hp
                 p.kills = msg.kills
                 p.deaths = msg.deaths

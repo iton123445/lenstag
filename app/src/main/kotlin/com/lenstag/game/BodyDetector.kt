@@ -13,7 +13,7 @@ import com.google.mlkit.vision.pose.Pose
 import com.google.mlkit.vision.pose.PoseDetection
 import com.google.mlkit.vision.pose.PoseLandmark
 import com.google.mlkit.vision.pose.defaults.PoseDetectorOptions
-import com.lenstag.core.ColorMatcher
+import com.lenstag.core.Outfit
 import kotlin.math.max
 import kotlin.math.min
 
@@ -23,15 +23,15 @@ import kotlin.math.min
  */
 data class Body(
     val box: RectF,
-    /** Where the shirt color was read, or null if the shoulders weren't visible. */
+    /** Where the outfit was read, or null if the shoulders weren't visible. */
     val torso: RectF?,
-    /** Dominant shirt hue in degrees, or null if the shirt is grey/black/white/unclear. */
-    val shirtHue: Float?,
+    /** Outfit fingerprint read from the torso, or null if the chest wasn't visible enough. */
+    val outfit: Outfit?,
 )
 
 data class Detection(val body: Body?, val imageAspect: Float, val at: Long)
 
-/** Runs on every camera frame: finds a person's body and reads their shirt color. */
+/** Runs on every camera frame: finds a person's body and reads their outfit colors. */
 class BodyDetector(private val onResult: (Detection) -> Unit) : ImageAnalysis.Analyzer {
     companion object {
         private const val TAG = "BodyDetector"
@@ -85,9 +85,15 @@ class BodyDetector(private val onResult: (Detection) -> Unit) : ImageAnalysis.An
         )
 
         val torso = torsoRect(pose, w, h)
-        val hue = torso?.let { ColorMatcher.dominantHue(samplePixels(bmp, it)) }
+        val outfit = torso?.let {
+            val mid = (it.top + it.bottom) / 2f
+            Outfit.fromPixels(
+                samplePixels(bmp, RectF(it.left, it.top, it.right, mid)),
+                samplePixels(bmp, RectF(it.left, mid, it.right, it.bottom)),
+            )
+        }
         val torsoNorm = torso?.let { RectF(it.left / w, it.top / h, it.right / w, it.bottom / h) }
-        return Body(box, torsoNorm, hue)
+        return Body(box, torsoNorm, outfit)
     }
 
     /** The chest/belly area between the shoulders and hips, in pixels. */
@@ -115,10 +121,11 @@ class BodyDetector(private val onResult: (Detection) -> Unit) : ImageAnalysis.An
     }
 
     private fun samplePixels(bmp: Bitmap, r: RectF): IntArray {
-        val out = IntArray(GRID * GRID)
+        val rows = GRID / 2
+        val out = IntArray(GRID * rows)
         var n = 0
-        for (gy in 0 until GRID) {
-            val y = (r.top + (r.height() * (gy + 0.5f) / GRID)).toInt().coerceIn(0, bmp.height - 1)
+        for (gy in 0 until rows) {
+            val y = (r.top + (r.height() * (gy + 0.5f) / rows)).toInt().coerceIn(0, bmp.height - 1)
             for (gx in 0 until GRID) {
                 val x = (r.left + (r.width() * (gx + 0.5f) / GRID)).toInt().coerceIn(0, bmp.width - 1)
                 out[n++] = bmp.getPixel(x, y)

@@ -6,14 +6,14 @@ import java.net.URLEncoder
 /**
  * Messages sent between phones. They travel the same way over Wi-Fi LAN,
  * Bluetooth (Nearby) and the internet, as one short text line:
- * `LT1;<type>;<room>;<fields...>` with every field URL-encoded.
+ * `LT2;<type>;<room>;<fields...>` with every field URL-encoded.
  */
 sealed class Msg {
     /** Sent every second: "I'm here, this is my state". */
     data class Hello(
         val id: String,
         val name: String,
-        val color: TeamColor,
+        val outfit: Outfit,
         val hp: Int,
         val kills: Int,
         val deaths: Int,
@@ -33,7 +33,7 @@ sealed class Msg {
     data class Bye(val id: String) : Msg()
 
     companion object {
-        private const val PREFIX = "LT1"
+        private const val PREFIX = "LT2"
 
         private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
         private fun dec(s: String) = URLDecoder.decode(s, "UTF-8")
@@ -41,7 +41,7 @@ sealed class Msg {
         fun encode(room: String, msg: Msg): String {
             val fields: List<String> = when (msg) {
                 is Hello -> listOf(
-                    "hello", msg.id, msg.name, msg.color.name, msg.hp.toString(),
+                    "hello", msg.id, msg.name, msg.outfit.encode(), msg.hp.toString(),
                     msg.kills.toString(), msg.deaths.toString(), if (msg.alive) "1" else "0",
                 )
                 is Hit -> listOf("hit", msg.from, msg.to, msg.damage.toString(), msg.weapon, msg.shot.toString())
@@ -63,7 +63,7 @@ sealed class Msg {
                 val msg: Msg? = when (p[1]) {
                     "hello" -> if (f.size == 7) {
                         Hello(
-                            f[0], f[1], TeamColor.fromName(f[2]) ?: return null,
+                            f[0], f[1], Outfit.decode(f[2]) ?: return null,
                             f[3].toInt(), f[4].toInt(), f[5].toInt(), f[6] == "1",
                         )
                     } else null

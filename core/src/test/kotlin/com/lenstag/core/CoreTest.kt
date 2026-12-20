@@ -8,44 +8,9 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-private fun argb(r: Int, g: Int, b: Int) = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
-
-class ColorMatcherTest {
-    @Test fun pureRedShirtIsRed() {
-        val pixels = IntArray(100) { argb(220, 20, 30) }
-        val hue = ColorMatcher.dominantHue(pixels)
-        assertNotNull(hue)
-        assertEquals(TeamColor.RED, ColorMatcher.match(hue, TeamColor.entries))
-    }
-
-    @Test fun blueShirtWithSomeSkinAndShadowIsBlue() {
-        val pixels = IntArray(100) { i ->
-            when {
-                i < 60 -> argb(20, 60, 200)   // blue shirt
-                i < 80 -> argb(10, 10, 10)    // dark shadow (ignored)
-                else -> argb(230, 180, 150)   // skin (low saturation-ish, orange hue)
-            }
-        }
-        val hue = ColorMatcher.dominantHue(pixels)!!
-        assertEquals(TeamColor.BLUE, ColorMatcher.match(hue, TeamColor.entries))
-    }
-
-    @Test fun greyShirtHasNoColor() {
-        val pixels = IntArray(100) { argb(128, 128, 130) }
-        assertNull(ColorMatcher.dominantHue(pixels))
-    }
-
-    @Test fun hueWrapsAroundZero() {
-        assertEquals(20f, ColorMatcher.hueDistance(350f, 10f), 0.001f)
-        // A magenta-red at 350 degrees should still count as red, not pink, when only red is playing.
-        assertEquals(TeamColor.RED, ColorMatcher.match(350f, listOf(TeamColor.RED, TeamColor.GREEN)))
-    }
-
-    @Test fun onlyMatchesColorsInPlay() {
-        // Green shirt, but no green player in the match -> no target.
-        assertNull(ColorMatcher.match(120f, listOf(TeamColor.RED, TeamColor.BLUE)))
-    }
-}
+private val RED = outfit(patch(210, 30, 35))
+private val BLUE = outfit(patch(30, 70, 200))
+private val PURPLE = outfit(patch(130, 40, 170))
 
 class WeaponStateTest {
     @Test fun pistolEmptiesAndReloads() {
@@ -83,7 +48,7 @@ class WeaponStateTest {
 }
 
 class GameTest {
-    private fun game() = Game(myId = "me", myName = "Me", myColor = TeamColor.RED)
+    private fun game() = Game(myId = "me", myName = "Me", myOutfit = RED)
 
     @Test fun hitsReduceHealthAndKill() {
         val g = game()
@@ -129,17 +94,22 @@ class GameTest {
         assertEquals(1, g.me.kills)
     }
 
-    @Test fun helloAddsRosterAndTargetLookupByColor() {
+    @Test fun helloAddsRosterAndTargetLookupByOutfit() {
         val g = game()
-        g.receive(Msg.Hello("bob", "Bob", TeamColor.BLUE, 100, 2, 1, true), now = 0)
-        assertEquals("bob", g.targetForColor(TeamColor.BLUE)?.id)
-        assertNull(g.targetForColor(TeamColor.RED)) // that's me
-        assertEquals(listOf(TeamColor.BLUE), g.colorsInPlay())
+        g.receive(Msg.Hello("bob", "Bob", BLUE, 100, 2, 1, true), now = 0)
+        assertEquals("bob", g.targetForOutfit(outfit(patch(35, 75, 195, seed = 8)))?.id)
+        assertNull(g.targetForOutfit(RED)) // that's me, not a target
+    }
+
+    @Test fun deadPlayersAreNotTargets() {
+        val g = game()
+        g.receive(Msg.Hello("bob", "Bob", BLUE, 0, 0, 1, false), now = 0)
+        assertNull(g.targetForOutfit(BLUE))
     }
 
     @Test fun silentPlayersDropOut() {
         val g = game()
-        g.receive(Msg.Hello("bob", "Bob", TeamColor.BLUE, 100, 0, 0, true), now = 0)
+        g.receive(Msg.Hello("bob", "Bob", BLUE, 100, 0, 0, true), now = 0)
         g.update(Game.PEER_TIMEOUT_MS + 1)
         assertTrue(g.others().isEmpty())
     }
@@ -147,21 +117,21 @@ class GameTest {
     @Test fun winnerWhenReachingKillTarget() {
         val g = game()
         assertNull(g.winner())
-        g.receive(Msg.Hello("bob", "Bob", TeamColor.BLUE, 100, Game.KILLS_TO_WIN, 0, true), now = 0)
+        g.receive(Msg.Hello("bob", "Bob", BLUE, 100, Game.KILLS_TO_WIN, 0, true), now = 0)
         assertEquals("Bob", g.winner()?.name)
     }
 
-    @Test fun duplicateColorIsReported() {
+    @Test fun lookalikeOutfitIsReported() {
         val g = game()
-        g.receive(Msg.Hello("bob", "Bob", TeamColor.RED, 100, 0, 0, true), now = 0)
-        assertTrue(g.colorClash())
+        g.receive(Msg.Hello("bob", "Bob", outfit(patch(205, 35, 30, seed = 6)), 100, 0, 0, true), now = 0)
+        assertTrue(g.outfitClash())
     }
 }
 
 class MsgTest {
     @Test fun roundTripsAllMessages() {
         val msgs = listOf(
-            Msg.Hello("id1", "Ana | Mae; =x", TeamColor.PURPLE, 55, 3, 4, false),
+            Msg.Hello("id1", "Ana | Mae; =x", PURPLE, 55, 3, 4, false),
             Msg.Hit("a", "b", 25, "Pistol", 17),
             Msg.Died("b", "a"),
             Msg.Bye("a"),
@@ -176,9 +146,9 @@ class MsgTest {
 
     @Test fun garbageIsRejected() {
         assertNull(Msg.decode("hello world"))
-        assertNull(Msg.decode("LT1;zz;room;x"))
-        assertNull(Msg.decode("LT1;hit;room;a;b;notanumber;Rifle;1"))
-        assertNull(Msg.decode("LT1;hit;room;a;b;10;Rifle"))
+        assertNull(Msg.decode("LT2;zz;room;x"))
+        assertNull(Msg.decode("LT2;hit;room;a;b;notanumber;Rifle;1"))
+        assertNull(Msg.decode("LT2;hit;room;a;b;10;Rifle"))
     }
 }
 

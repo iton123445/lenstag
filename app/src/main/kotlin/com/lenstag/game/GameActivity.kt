@@ -27,11 +27,11 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import com.lenstag.core.ColorMatcher
 import com.lenstag.core.Deduper
 import com.lenstag.core.Game
 import com.lenstag.core.Msg
-import com.lenstag.core.TeamColor
+import com.lenstag.core.Player
+import com.lenstag.core.Outfit
 import com.lenstag.core.WeaponState
 import com.lenstag.core.Weapons
 import com.lenstag.game.net.Mode
@@ -44,7 +44,7 @@ import java.util.concurrent.Executors
 class GameActivity : ComponentActivity() {
     companion object {
         const val EXTRA_NAME = "name"
-        const val EXTRA_COLOR = "color"
+        const val EXTRA_OUTFIT = "outfit"
         const val EXTRA_WEAPON = "weapon"
         const val EXTRA_MODE = "mode"
         const val EXTRA_ROOM = "room"
@@ -100,13 +100,15 @@ class GameActivity : ComponentActivity() {
         previewView.scaleType = PreviewView.ScaleType.FILL_CENTER
 
         val name = intent.getStringExtra(EXTRA_NAME) ?: "Player"
-        val color = TeamColor.fromName(intent.getStringExtra(EXTRA_COLOR) ?: "") ?: TeamColor.RED
+        // Practice works without a scan: a blank fingerprint stands in.
+        val outfit = intent.getStringExtra(EXTRA_OUTFIT)?.let { Outfit.decode(it) }
+            ?: Outfit.decode("0".repeat(Outfit.BINS * Outfit.REGIONS))!!
         mode = runCatching { Mode.valueOf(intent.getStringExtra(EXTRA_MODE) ?: "") }.getOrDefault(Mode.PRACTICE)
         room = intent.getStringExtra(EXTRA_ROOM).orEmpty()
         weapon = weapons.getValue(Weapons.byName(intent.getStringExtra(EXTRA_WEAPON) ?: ""))
 
         val myId = UUID.randomUUID().toString().take(8)
-        game = Game(myId, name, color)
+        game = Game(myId, name, outfit)
         sfx = Sfx(this)
         transport = Transports.create(mode, this, room, myId)
         transport.start { wire -> main.post { onWire(wire) } }
@@ -233,17 +235,14 @@ class GameActivity : ComponentActivity() {
 
     // ---- shooting ----------------------------------------------------------
 
-    /** What's under the crosshair right now: the body, its matched color, and the player wearing it. */
-    private data class Aim(val body: Body?, val color: TeamColor?, val playerId: String?, val playerName: String?)
+    /** What's under the crosshair right now: the body, and the player whose outfit it matches. */
+    private data class Aim(val body: Body?, val player: Player?)
 
     private fun currentAim(now: Long): Aim {
         val d = detection
         val body = d?.body?.takeIf { now - d.at <= DETECTION_MAX_AGE_MS }
-            ?: return Aim(null, null, null, null)
-        val candidates = if (mode == Mode.PRACTICE) TeamColor.entries else game.colorsInPlay()
-        val color = body.shirtHue?.let { ColorMatcher.match(it, candidates) }
-        val player = color?.let { game.targetForColor(it) }
-        return Aim(body, color, player?.id, player?.name)
+            ?: return Aim(null, null)
+        return Aim(body, body.outfit?.let { game.targetForOutfit(it) })
     }
 
     private fun onTarget(aim: Aim) = aim.body?.box?.contains(0.5f, 0.5f) == true
@@ -277,7 +276,7 @@ class GameActivity : ComponentActivity() {
             sfx.play(Sfx.Sound.HIT)
             return
         }
-        val targetId = aim.playerId ?: return
+        val targetId = aim.player?.id ?: return
         hud.state.hitMarkerAt = now
         sfx.play(Sfx.Sound.HIT, 0.8f)
         send(Msg.Hit(game.me.id, targetId, weapon.weapon.damage, weapon.weapon.name, ++shotCounter))
@@ -317,6 +316,9 @@ class GameActivity : ComponentActivity() {
         for (r in replies) send(r)
     }
 
+    /** Main color of an outfit, for dots and labels on screen. */
+    private fun swatch(o: Outfit) = o.swatches().firstOrNull() ?: 0xFFBDBDBD.toInt()
+
     private fun addFeed(line: String) {
         feed.addFirst(line to now())
         while (feed.size > 3) feed.removeLast()
@@ -352,7 +354,7 @@ class GameActivity : ComponentActivity() {
         val me = game.me
         s.hp = me.hp
         s.maxHp = Game.MAX_HP
-        s.myColor = me.color.argb
+        s.myColor = swatch(me.outfit)
         s.weapon = weapon.weapon.name
         s.ammo = weapon.ammo
         s.mag = weapon.weapon.magSize
@@ -365,22 +367,26 @@ class GameActivity : ComponentActivity() {
             "${transport.status} · room $room · $players player${if (players == 1) "" else "s"}"
         }
         s.rows = game.allPlayers().map {
-            HudView.Row(it.name, it.color.argb, it.kills, it.deaths, it.id == me.id, it.alive)
+            HudView.Row(it.name, swatch(it.outfit), it.kills, it.deaths, it.id == me.id, it.alive)
         }
 
         val aim = currentAim(now)
         val d = detection
         s.detection = d
         s.detectionFresh = d != null && now - d.at <= DETECTION_MAX_AGE_MS
-        s.onTarget = onTarget(aim) && (aim.playerId != null || mode == Mode.PRACTICE)
-        s.targetColor = aim.color?.argb
+        s.onTarget = onTarget(aim) && (aim.player != null || mode == Mode.PRACTICE)
+        s.targetColor = aim.player?.let { swatch(it.outfit) }
+        val seen = aim.body?.outfit
         s.targetLabel = when {
             aim.body == null -> null
-            aim.playerName != null -> "${aim.playerName} (${aim.color?.label})"
-            aim.color != null && mode == Mode.PRACTICE -> "${aim.color.label} shirt"
-            aim.color != null -> "${aim.color.label} shirt · not in game"
-            aim.body.torso == null -> "Show shoulders to read color"
-            else -> "Shirt color unclear"
+            aim.player != null -> aim.player.name
+            seen == null && aim.body.torso == null -> "Need to see shoulders + chest"
+            seen == null -> "Can't read outfit"
+            mode == Mode.PRACTICE && intent.getStringExtra(EXTRA_OUTFIT) != null ->
+                "Outfit read · ${((1f - seen.distance(me.outfit)) * 100).toInt()}% like your scan"
+            mode == Mode.PRACTICE -> "Outfit read"
+            game.others().isEmpty() -> "Outfit read · no players yet"
+            else -> "Unknown outfit"
         }
 
         val winner = game.winner()
@@ -398,9 +404,9 @@ class GameActivity : ComponentActivity() {
                 s.centerTitle = null
                 s.centerSub = "Spawn protection"
             }
-            game.colorClash() -> {
+            game.outfitClash() -> {
                 s.centerTitle = null
-                s.centerSub = "Another player is also ${me.color.label}: pick different colors"
+                s.centerSub = "Someone's outfit looks like yours: one of you change top and rescan"
             }
             mode != Mode.PRACTICE && game.others().isEmpty() -> {
                 s.centerTitle = null
