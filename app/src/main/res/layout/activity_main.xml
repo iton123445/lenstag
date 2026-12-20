@@ -87,6 +87,17 @@
             <RadioButton android:id="@+id/weaponRifle" style="@style/Choice" android:text="Rifle" />
         </RadioGroup>
 
+        <TextView style="@style/Label" android:text="Team (pick the same team as your friends)" />
+        <RadioGroup
+            android:id="@+id/teamGroup"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+            <RadioButton android:id="@+id/teamNone" style="@style/Choice" android:text="Free-for-all" />
+            <RadioButton android:id="@+id/teamRed" style="@style/Choice" android:text="Red team" android:textColor="#FFFF5252" />
+            <RadioButton android:id="@+id/teamBlue" style="@style/Choice" android:text="Blue team" android:textColor="#FF448AFF" />
+        </RadioGroup>
+
         <TextView style="@style/Label" android:text="How to connect" />
         <RadioGroup
             android:id="@+id/modeGroup"
@@ -127,7 +138,7 @@
             android:lineSpacingExtra="4dp"
             android:textColor="#99FFFFFF"
             android:textSize="13sp"
-            android:text="How to play\n• Every player scans their own outfit. Any clothes work, but players should look different from each other.\n• Aim the crosshair at another player's body and press FIRE. Volume buttons and Bluetooth camera remotes also fire.\n• 100 health, healing back after 5 seconds out of fire. Pistol does 25 damage, rifle does 12 but fires fast. Headshots do double.\n• When you die you respawn after 10 seconds. First to 10 kills wins.\n• Only play with people who know they're in the game, in a safe private space." />
+            android:text="How to play\n• Every player scans their own outfit. Any clothes work, but players should look different from each other.\n• Aim the crosshair at another player's body and press FIRE. Volume buttons and Bluetooth camera remotes also fire.\n• 100 health, healing back after 5 seconds out of fire. Pistol does 25 damage, rifle does 10 but fires fast. Headshots do double.\n• When you die you respawn after 10 seconds. Free-for-all: first to 10 kills wins. Teams: Red vs Blue, teammates can't hurt each other, first team to 15 kills wins.\n• Only play with people who know they're in the game, in a safe private space." />
 
         <TextView
             android:id="@+id/versionLabel"

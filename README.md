@@ -39,7 +39,8 @@ A new build is made automatically every time the code changes. **Updating is bui
 - Aim at the **head** (it lights up yellow) for a **headshot**: double damage.
 - **Health regenerates:** after 5 seconds without being hit you heal 10 HP per second.
 - At 0 health **you die** and respawn after **10 seconds** with full health and ammo, plus 3 seconds of spawn protection.
-- The first player to **10 kills** wins: the winner gets a **VICTORY** screen with confetti and a fanfare, everyone else sees who won. Anyone can tap **PLAY AGAIN** to start a new match for the whole room: scores go back to 0 and everyone gets full health.
+- **Teams (Red vs Blue):** pick a team in the lobby. Teammates show as TEAMMATE with a green crosshair and can't hurt each other. Every kill adds to your team's score at the top of the screen, and the first team to **15 kills** wins. Pick Free-for-all to play every player for themselves.
+- In free-for-all, the first player to **10 kills** wins: the winner gets a **VICTORY** screen with confetti and a fanfare, everyone else sees who won. Anyone can tap **PLAY AGAIN** to start a new match for the whole room: scores go back to 0 and everyone gets full health.
 - A kill feed at the top shows who eliminated whom, who respawned, joined or left. Your own kills pop up as **ENEMY DOWN**.
 
 ## Tips for reliable hits

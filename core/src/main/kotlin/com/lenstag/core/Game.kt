@@ -11,10 +11,23 @@ sealed class GameEvent {
     data class Rematch(val by: String, val isMe: Boolean) : GameEvent()
 }
 
+/** Sides in a team match. Teammates can't hurt each other. */
+enum class Team(val label: String) {
+    RED("Red team"), BLUE("Blue team");
+
+    companion object {
+        fun parse(s: String?): Team? = entries.firstOrNull { it.name == s }
+    }
+}
+
+/** How a match ended: who won (a player or a team) and whether that includes me. */
+data class MatchResult(val winner: String, val isMe: Boolean, val team: Team?)
+
 class Player(
     val id: String,
     var name: String,
     var outfit: Outfit,
+    var team: Team? = null,
 ) {
     var hp: Int = Game.MAX_HP
     var kills: Int = 0
@@ -22,7 +35,7 @@ class Player(
     var alive: Boolean = true
     var lastSeen: Long = 0
 
-    fun toHello(round: Int = 0) = Msg.Hello(id, name, outfit, hp, kills, deaths, alive, round)
+    fun toHello(round: Int = 0) = Msg.Hello(id, name, outfit, hp, kills, deaths, alive, round, team)
 }
 
 /**
@@ -32,20 +45,40 @@ class Player(
  * victim's phone applies the damage and announces its own death. That keeps
  * the game working with no central server, over any connection.
  */
-class Game(myId: String, myName: String, myOutfit: Outfit) {
+class Game(myId: String, myName: String, myOutfit: Outfit, myTeam: Team? = null) {
     companion object {
         const val MAX_HP = 100
         const val RESPAWN_MS = 10_000L
         const val SPAWN_PROTECT_MS = 3_000L
         const val PEER_TIMEOUT_MS = 8_000L
         const val KILLS_TO_WIN = 10
+        /** In a team match, the team's kills added together. */
+        const val TEAM_KILLS_TO_WIN = 15
         /** Health starts coming back after this long without being hit... */
         const val REGEN_DELAY_MS = 5_000L
         /** ...at this many points per second. */
         const val REGEN_PER_SECOND = 10
     }
 
-    val me = Player(myId, myName, myOutfit)
+    val me = Player(myId, myName, myOutfit, myTeam)
+
+    /** True when I'm on a team: team scores decide the match and friendly fire is off. */
+    val teamMatch get() = me.team != null
+
+    /** Same team as me: can't be shot by me and can't hurt me. */
+    fun isTeammate(p: Player?) = p != null && me.team != null && p.team == me.team
+
+    fun teamKills(t: Team) = allPlayers().filter { it.team == t }.sumOf { it.kills }
+
+    /** The match's result once someone (or some team) reached the target, else null. */
+    fun result(): MatchResult? {
+        val t = me.team
+        if (t != null) {
+            val won = Team.entries.firstOrNull { teamKills(it) >= TEAM_KILLS_TO_WIN } ?: return null
+            return MatchResult(won.label, isMe = won == t, team = won)
+        }
+        return winner()?.let { MatchResult(it.name, isMe = it.id == me.id, team = null) }
+    }
     private val others = LinkedHashMap<String, Player>()
     private var respawnAt = -1L
     private var protectedUntil = 0L
@@ -140,6 +173,7 @@ class Game(myId: String, myName: String, myOutfit: Outfit) {
                 if (!p.alive && msg.alive) events += GameEvent.Respawned(msg.name)
                 p.name = msg.name
                 p.outfit = msg.outfit
+                p.team = msg.team
                 p.lastSeen = now
                 // A phone still showing the last match's results: keep it listed, ignore its old score.
                 if (msg.round < round) return emptyList()
@@ -151,6 +185,7 @@ class Game(myId: String, myName: String, myOutfit: Outfit) {
             }
             is Msg.Hit -> {
                 if (msg.to != me.id || !me.alive || now < protectedUntil) return emptyList()
+                if (isTeammate(others[msg.from])) return emptyList() // friendly fire is off
                 me.hp = (me.hp - msg.damage).coerceAtLeast(0)
                 lastDamageAt = now
                 regenCarry = 0f
@@ -210,9 +245,9 @@ class Game(myId: String, myName: String, myOutfit: Outfit) {
             events += GameEvent.Left(p.name)
         }
         if (!winAnnounced) {
-            winner()?.let {
+            result()?.let {
                 winAnnounced = true
-                events += GameEvent.Won(it.name, isMe = it.id == me.id)
+                events += GameEvent.Won(it.winner, isMe = it.isMe)
             }
         }
     }

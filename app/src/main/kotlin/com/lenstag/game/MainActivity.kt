@@ -16,6 +16,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import com.lenstag.core.Team
 import com.lenstag.core.Weapons
 import com.lenstag.game.net.Mode
 
@@ -27,6 +28,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var outfitLabel: TextView
     private lateinit var weaponGroup: RadioGroup
     private lateinit var modeGroup: RadioGroup
+    private lateinit var teamGroup: RadioGroup
     /** What to do once the camera permission is granted. */
     private var afterPermission: () -> Unit = {}
 
@@ -61,6 +63,14 @@ class MainActivity : ComponentActivity() {
         outfitLabel = findViewById(R.id.outfitLabel)
         weaponGroup = findViewById(R.id.weaponGroup)
         modeGroup = findViewById(R.id.modeGroup)
+        teamGroup = findViewById(R.id.teamGroup)
+        teamGroup.check(
+            when (prefs.getString("team", "")) {
+                Team.RED.name -> R.id.teamRed
+                Team.BLUE.name -> R.id.teamBlue
+                else -> R.id.teamNone
+            },
+        )
 
         nameInput.setText(prefs.getString("name", ""))
         roomInput.setText(prefs.getString("room", ""))
@@ -166,6 +176,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun selectedTeam(): Team? = when (teamGroup.checkedRadioButtonId) {
+        R.id.teamRed -> Team.RED
+        R.id.teamBlue -> Team.BLUE
+        else -> null
+    }
+
     private fun selectedMode() = when (modeGroup.checkedRadioButtonId) {
         R.id.modeLan -> Mode.LAN
         R.id.modeNearby -> Mode.NEARBY
@@ -193,6 +209,7 @@ class MainActivity : ComponentActivity() {
             .putString("room", roomInput.text.toString().trim())
             .putString("weapon", if (weaponGroup.checkedRadioButtonId == R.id.weaponRifle) Weapons.RIFLE.name else Weapons.PISTOL.name)
             .putString("mode", mode.name)
+            .putString("team", selectedTeam()?.name.orEmpty())
             .apply()
 
         withPermissions(requiredPermissions(mode)) { launchGame() }
@@ -224,6 +241,7 @@ class MainActivity : ComponentActivity() {
                 .putExtra(GameActivity.EXTRA_OUTFIT, ScanActivity.savedOutfit(this)?.encode())
                 .putExtra(GameActivity.EXTRA_WEAPON, prefs.getString("weapon", Weapons.PISTOL.name))
                 .putExtra(GameActivity.EXTRA_MODE, selectedMode().name)
+                .putExtra(GameActivity.EXTRA_TEAM, selectedTeam()?.name)
                 .putExtra(GameActivity.EXTRA_ROOM, roomInput.text.toString().trim().uppercase()),
         )
     }

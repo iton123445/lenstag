@@ -34,6 +34,7 @@ import com.lenstag.core.Game
 import com.lenstag.core.GameEvent
 import com.lenstag.core.Msg
 import com.lenstag.core.Player
+import com.lenstag.core.Team
 import com.lenstag.core.Outfit
 import com.lenstag.core.WeaponState
 import com.lenstag.core.Weapons
@@ -52,6 +53,9 @@ class GameActivity : ComponentActivity() {
         const val EXTRA_WEAPON = "weapon"
         const val EXTRA_MODE = "mode"
         const val EXTRA_ROOM = "room"
+        const val EXTRA_TEAM = "team"
+
+        val TEAM_COLORS = mapOf(Team.RED to 0xFFFF5252.toInt(), Team.BLUE to 0xFF448AFF.toInt())
 
         private const val TAG = "GameActivity"
         private const val FRAME_MS = 33L
@@ -135,7 +139,7 @@ class GameActivity : ComponentActivity() {
         weapon = weapons.getValue(Weapons.byName(intent.getStringExtra(EXTRA_WEAPON) ?: ""))
 
         val myId = UUID.randomUUID().toString().take(8)
-        game = Game(myId, name, outfit)
+        game = Game(myId, name, outfit, Team.parse(intent.getStringExtra(EXTRA_TEAM)))
         sfx = Sfx(this)
         transport = Transports.create(mode, this, room, myId)
         transport.start { wire -> main.post { onWire(wire) } }
@@ -317,7 +321,7 @@ class GameActivity : ComponentActivity() {
     /** [held] is true when an automatic weapon keeps firing from a held trigger. */
     private fun fire(held: Boolean = false) {
         val now = now()
-        if (!game.me.alive || game.winner() != null) return
+        if (!game.me.alive || game.result() != null) return
         val wasReloading = weapon.isReloading(now)
         if (!weapon.tryFire(now)) {
             if (!wasReloading && weapon.isReloading(now)) {
@@ -341,6 +345,7 @@ class GameActivity : ComponentActivity() {
         if (!onTarget(aim)) return
         val target = aim.player
         if (mode != Mode.PRACTICE && target == null) return
+        if (game.isTeammate(target)) return // friendly fire is off
         val headshot = onHead(aim)
         val damage = Weapons.damageFor(weapon.weapon, headshot)
         if (mode == Mode.PRACTICE) practiceHits++
@@ -435,7 +440,13 @@ class GameActivity : ComponentActivity() {
                 findViewById<View>(R.id.playAgainButton).visibility = View.VISIBLE
                 triggerHeld = false
                 setScoped(false)
-                hud.state.matchEnd = HudView.MatchEnd(e.isMe, e.winner, now)
+                val sub = when {
+                    game.teamMatch && e.isMe -> "Your team reached ${Game.TEAM_KILLS_TO_WIN} kills!"
+                    game.teamMatch -> "${e.winner} wins the match"
+                    e.isMe -> "You were first to ${Game.KILLS_TO_WIN} kills!"
+                    else -> "${e.winner} wins the match"
+                }
+                hud.state.matchEnd = HudView.MatchEnd(e.isMe, e.winner, now, sub)
                 if (e.isMe) {
                     sfx.play(Sfx.Sound.VICTORY)
                     vibratePattern(listOf(80L, 120L, 80L, 120L, 300L))
@@ -457,6 +468,9 @@ class GameActivity : ComponentActivity() {
 
     /** Main color of an outfit, for dots and labels on screen. */
     private fun swatch(o: Outfit) = o.swatches().firstOrNull() ?: 0xFFBDBDBD.toInt()
+
+    /** Dot colour for a player: their team in a team match, else their outfit. */
+    private fun colorOf(p: Player) = p.team?.let { TEAM_COLORS[it] } ?: swatch(p.outfit)
 
     private fun addPopup(text: String, color: Int) {
         popups.addFirst(HudView.Popup(text, color, now()))
@@ -524,7 +538,8 @@ class GameActivity : ComponentActivity() {
         val me = game.me
         s.hp = me.hp
         s.maxHp = Game.MAX_HP
-        s.myColor = swatch(me.outfit)
+        s.myColor = colorOf(me)
+        s.teamScores = if (game.teamMatch) Team.entries.map { it to game.teamKills(it) } else null
         s.weapon = weapon.weapon.name
         s.ammo = weapon.ammo
         s.mag = weapon.weapon.magSize
@@ -540,26 +555,29 @@ class GameActivity : ComponentActivity() {
         s.popups = popups.toList()
 
         val players = game.others().size + 1
-        s.status = if (mode == Mode.PRACTICE) {
+        s.status = (game.me.team?.let { "${it.label} · " } ?: "") + if (mode == Mode.PRACTICE) {
             "Practice · $practiceHits hits"
         } else {
             "${transport.status} · room $room · $players player${if (players == 1) "" else "s"}"
         }
         s.rows = game.allPlayers().map {
-            HudView.Row(it.name, swatch(it.outfit), it.kills, it.deaths, it.id == me.id, it.alive)
+            HudView.Row(it.name, colorOf(it), it.kills, it.deaths, it.id == me.id, it.alive)
         }
 
         val aim = currentAim(now)
         val d = detection
         s.detection = d
         s.detectionFresh = d != null && now - d.at <= DETECTION_MAX_AGE_MS
-        s.onTarget = onTarget(aim) && (aim.player != null || mode == Mode.PRACTICE)
+        val teammate = game.isTeammate(aim.player)
+        s.onTarget = onTarget(aim) && (aim.player != null || mode == Mode.PRACTICE) && !teammate
+        s.aimingAtTeammate = onTarget(aim) && teammate
         s.onHead = s.onTarget && onHead(aim)
-        s.targetColor = aim.player?.let { swatch(it.outfit) }
+        s.targetColor = aim.player?.let { colorOf(it) }
         s.targetHp = aim.player?.hp
         val seen = aim.body?.outfit
         s.targetLabel = when {
             aim.body == null -> null
+            teammate -> "TEAMMATE · ${aim.player?.name}"
             aim.player != null -> aim.player.name
             seen == null && aim.body.torso == null -> "Need to see shoulders + chest"
             seen == null -> "Can't read outfit"

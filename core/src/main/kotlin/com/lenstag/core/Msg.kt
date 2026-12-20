@@ -20,6 +20,8 @@ sealed class Msg {
         val alive: Boolean,
         /** Which match this is: goes up by one each time someone presses Play Again. */
         val round: Int = 0,
+        /** Red or Blue in a team match; null when playing free-for-all. */
+        val team: Team? = null,
     ) : Msg()
 
     /**
@@ -55,6 +57,7 @@ sealed class Msg {
                 is Hello -> listOf(
                     "hello", msg.id, msg.name, msg.outfit.encode(), msg.hp.toString(),
                     msg.kills.toString(), msg.deaths.toString(), if (msg.alive) "1" else "0", msg.round.toString(),
+                    msg.team?.name.orEmpty(),
                 )
                 is Hit -> listOf(
                     "hit", msg.from, msg.to, msg.damage.toString(), msg.weapon, msg.shot.toString(),
@@ -77,11 +80,12 @@ sealed class Msg {
                 val room = dec(p[2])
                 val f = p.drop(3).map(::dec)
                 val msg: Msg? = when (p[1]) {
-                    "hello" -> if (f.size == 7 || f.size == 8) {
+                    "hello" -> if (f.size in 7..9) {
                         Hello(
                             f[0], f[1], Outfit.decode(f[2]) ?: return null,
                             f[3].toInt(), f[4].toInt(), f[5].toInt(), f[6] == "1",
                             f.getOrNull(7)?.toInt() ?: 0,
+                            Team.parse(f.getOrNull(8)),
                         )
                     } else null
                     "hit" -> if (f.size == 6) Hit(f[0], f[1], f[2].toInt(), f[3], f[4].toInt(), f[5] == "1") else null

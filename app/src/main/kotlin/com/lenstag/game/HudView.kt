@@ -35,7 +35,7 @@ class HudView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
     data class Banner(val title: String, val sub: String, val color: Int, val at: Long)
 
     /** End of the match. [victory] is true on the winner's phone. */
-    data class MatchEnd(val victory: Boolean, val winner: String, val at: Long)
+    data class MatchEnd(val victory: Boolean, val winner: String, val at: Long, val sub: String = "$winner wins the match")
 
     class State {
         var hp = 100
@@ -59,6 +59,10 @@ class HudView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
         var targetColor: Int? = null
         /** Health of the player under the crosshair, as their phone last reported it. */
         var targetHp: Int? = null
+        /** The crosshair is on a teammate: shots won't hurt them. */
+        var aimingAtTeammate = false
+        /** Kills per team in a team match, null in free-for-all. */
+        var teamScores: List<Pair<com.lenstag.core.Team, Int>>? = null
         var centerTitle: String? = null
         var centerSub: String? = null
         var feed: List<FeedItem> = emptyList()
@@ -143,7 +147,8 @@ class HudView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
         text.textAlign = Paint.Align.CENTER
         canvas.drawText(s.status, w / 2, 24 * dp, text)
         text.textAlign = Paint.Align.LEFT
-        drawFeed(canvas, s, w, now)
+        val scoreH = drawTeamScore(canvas, s, w)
+        drawFeed(canvas, s, w, now, scoreH)
         drawBanner(canvas, s, w, h, now)
 
         // Muzzle flash: brief warm glow over the whole picture, from the gun.
@@ -275,6 +280,7 @@ class HudView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
 
     private fun drawCrosshair(canvas: Canvas, s: State, cx: Float, cy: Float, now: Long) {
         val col = when {
+            s.aimingAtTeammate -> Color.rgb(105, 240, 174)
             s.onHead -> Color.rgb(255, 214, 0)
             s.onTarget -> Color.rgb(255, 60, 60)
             else -> Color.WHITE
@@ -481,10 +487,35 @@ class HudView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
 
     // ---- kill feed and banners ---------------------------------------------------
 
-    private fun drawFeed(canvas: Canvas, s: State, w: Float, now: Long) {
+    /** "RED 5 : 3 BLUE" under the status line in a team match. Returns the height it used. */
+    private fun drawTeamScore(canvas: Canvas, s: State, w: Float): Float {
+        val scores = s.teamScores ?: return 0f
+        val y = 34 * dp
+        val boxW = 64 * dp
+        val boxH = 30 * dp
+        for ((i, pair) in scores.withIndex()) {
+            val (team, kills) = pair
+            val left = if (i == 0) w / 2 - boxW - 4 * dp else w / 2 + 4 * dp
+            fill.color = withAlpha(GameActivity.TEAM_COLORS.getValue(team), 210)
+            canvas.drawRoundRect(left, y, left + boxW, y + boxH, 8 * dp, 8 * dp, fill)
+            ammoText.textAlign = Paint.Align.CENTER
+            ammoText.textSize = 20 * dp
+            canvas.drawText("$kills", left + boxW / 2, y + boxH - 7 * dp, ammoText)
+        }
+        ammoText.textAlign = Paint.Align.LEFT
+        ammoText.textSize = 26 * dp
+        text.textAlign = Paint.Align.CENTER
+        text.textSize = 11 * dp
+        canvas.drawText("first to ${com.lenstag.core.Game.TEAM_KILLS_TO_WIN}", w / 2, y + boxH + 13 * dp, text)
+        text.textSize = 15 * dp
+        text.textAlign = Paint.Align.LEFT
+        return boxH + 20 * dp
+    }
+
+    private fun drawFeed(canvas: Canvas, s: State, w: Float, now: Long, offset: Float) {
         text.textAlign = Paint.Align.CENTER
         text.textSize = 14 * dp
-        var y = 46 * dp
+        var y = 46 * dp + offset
         for (item in s.feed) {
             val age = now - item.at
             val slide = (age / 180f).coerceIn(0f, 1f)
@@ -592,7 +623,7 @@ class HudView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
         big.color = Color.WHITE
         big.textSize = 40 * dp
 
-        val sub = if (end.victory) "You were first to ${com.lenstag.core.Game.KILLS_TO_WIN} kills!" else "${end.winner} wins the match"
+        val sub = end.sub
         mid.alpha = (255 * ((age - 300) / 400f).coerceIn(0f, 1f)).toInt()
         canvas.drawText(sub, w / 2, h * 0.36f + 34 * dp, mid)
 

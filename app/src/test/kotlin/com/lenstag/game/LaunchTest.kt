@@ -68,6 +68,9 @@ class LaunchTest {
         s.rifle = false
         hud.draw(canvas)
         s.scope = 0f
+        s.teamScores = listOf(com.lenstag.core.Team.RED to 7, com.lenstag.core.Team.BLUE to 4)
+        s.aimingAtTeammate = true
+        hud.draw(canvas)
         for (victory in listOf(true, false)) {
             for (age in listOf(0L, 200L, 5000L)) {
                 s.matchEnd = HudView.MatchEnd(victory, "Ben", now - age)
@@ -105,6 +108,17 @@ class LaunchTest {
         org.junit.Assert.assertNull(hud.state.matchEnd)
         org.junit.Assert.assertEquals(android.view.View.GONE, button.visibility)
         org.junit.Assert.assertEquals("NEW MATCH", hud.state.banner?.title)
+        controller.pause().stop().destroy()
+    }
+
+    @Test fun teamMatchStarts() {
+        val intent = gameIntent(Mode.PRACTICE, Weapons.RIFLE.name).putExtra(GameActivity.EXTRA_TEAM, "BLUE")
+        val controller = Robolectric.buildActivity(GameActivity::class.java, intent)
+        controller.setup()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+        val hud = controller.get().findViewById<HudView>(R.id.hud)
+        org.junit.Assert.assertEquals(2, hud.state.teamScores?.size)
+        org.junit.Assert.assertTrue(hud.state.status.startsWith("Blue team"))
         controller.pause().stop().destroy()
     }
 
