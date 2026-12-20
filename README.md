@@ -1,4 +1,9 @@
-# LensTag: laser tag with your phone camera
+<p align="center">
+  <img src="docs/logo.svg" alt="LensTag logo" width="160" height="160">
+</p>
+
+<h1 align="center">LensTag</h1>
+<p align="center"><b>Laser tag with your phone camera</b></p>
 
 LensTag is an Android game that turns your phone into a laser-tag blaster. Aim the camera's crosshair at another player and pull the trigger. The phone detects the person's body, recognises their outfit to work out who they are, and takes health off them. No guns, no lasers: just phones and the clothes you're wearing.
 
