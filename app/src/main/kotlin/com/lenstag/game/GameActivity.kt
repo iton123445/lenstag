@@ -60,6 +60,7 @@ class GameActivity : ComponentActivity() {
         private const val DETECTION_MAX_AGE_MS = 400L
 
         private const val SCOPE_MS = 220L
+        private const val HP_SYNC_MS = 250L
         private const val RIFLE_ZOOM = 2.2f
         private const val PISTOL_ZOOM = 1.5f
 
@@ -87,6 +88,7 @@ class GameActivity : ComponentActivity() {
     private var practiceHits = 0
     private var triggerHeld = false
     private var lastHello = 0L
+    private var lastSentHp = -1
     private var wasAlive = true
     private val feed = ArrayDeque<HudView.FeedItem>()
     private val popups = ArrayDeque<HudView.Popup>()
@@ -339,6 +341,7 @@ class GameActivity : ComponentActivity() {
         showHit(now, damage, headshot)
         if (target != null) {
             send(Msg.Hit(game.me.id, target.id, damage, weapon.weapon.name, ++shotCounter, headshot))
+            game.predictHit(target.id, damage)
         }
     }
 
@@ -451,8 +454,11 @@ class GameActivity : ComponentActivity() {
             val now = now()
             game.update(now)
             handleEvents(now)
-            if (now - lastHello >= HELLO_MS) {
+            // Hello every second, and sooner when my health changed, so enemies' bars stay current.
+            val hpChanged = game.me.hp != lastSentHp && now - lastHello >= HP_SYNC_MS
+            if (now - lastHello >= HELLO_MS || hpChanged) {
                 lastHello = now
+                lastSentHp = game.me.hp
                 send(game.me.toHello())
             }
             if (triggerHeld && weapon.weapon.automatic) fire(held = true)
@@ -529,6 +535,7 @@ class GameActivity : ComponentActivity() {
         s.onTarget = onTarget(aim) && (aim.player != null || mode == Mode.PRACTICE)
         s.onHead = s.onTarget && onHead(aim)
         s.targetColor = aim.player?.let { swatch(it.outfit) }
+        s.targetHp = aim.player?.hp
         val seen = aim.body?.outfit
         s.targetLabel = when {
             aim.body == null -> null

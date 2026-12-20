@@ -12,7 +12,7 @@ data class Weapon(
 
 object Weapons {
     val PISTOL = Weapon("Pistol", damage = 25, magSize = 10, fireIntervalMs = 300, reloadMs = 1500, automatic = false)
-    val RIFLE = Weapon("Rifle", damage = 12, magSize = 30, fireIntervalMs = 110, reloadMs = 2500, automatic = true)
+    val RIFLE = Weapon("Rifle", damage = 10, magSize = 30, fireIntervalMs = 160, reloadMs = 2500, automatic = true)
     val ALL = listOf(PISTOL, RIFLE)
 
     /** Shots to the head do this many times the normal damage. */

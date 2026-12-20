@@ -30,7 +30,7 @@ A new build is made automatically every time the code changes. **Updating is bui
 **Rules:**
 - Everyone has **100 health**.
 - **Pistol:** 25 damage, 10 rounds, one shot per tap.
-- **Rifle:** 12 damage, 30 rounds, keeps firing while you hold the trigger.
+- **Rifle:** 10 damage, 30 rounds, about 6 shots a second, keeps firing while you hold the trigger.
 - Aim at the **head** (it lights up yellow) for a **headshot**: double damage.
 - **Health regenerates:** after 5 seconds without being hit you heal 10 HP per second.
 - At 0 health **you die** and respawn after **10 seconds** with full health and ammo, plus 3 seconds of spawn protection.

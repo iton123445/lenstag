@@ -57,6 +57,8 @@ class HudView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
         var onHead = false
         var targetLabel: String? = null
         var targetColor: Int? = null
+        /** Health of the player under the crosshair, as their phone last reported it. */
+        var targetHp: Int? = null
         var centerTitle: String? = null
         var centerSub: String? = null
         var feed: List<FeedItem> = emptyList()
@@ -243,10 +245,29 @@ class HudView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
             stroke.color = color
         }
         stroke.alpha = 255
+        val labelY = max(box.top - 8 * dp, 70 * dp)
         s.targetLabel?.let {
             text.color = color
-            canvas.drawText(it, box.left, max(box.top - 8 * dp, 70 * dp), text)
+            canvas.drawText(it, box.left, labelY, text)
             text.color = Color.WHITE
+        }
+        s.targetHp?.let { hp ->
+            // Enemy health bar under their name.
+            val bw = max(box.width(), 90 * dp).coerceAtMost(200 * dp)
+            val by = labelY + 6 * dp
+            val bh = 7 * dp
+            fill.color = Color.argb(160, 0, 0, 0)
+            canvas.drawRoundRect(box.left, by, box.left + bw, by + bh, bh / 2, bh / 2, fill)
+            val frac = hp.coerceIn(0, s.maxHp) / s.maxHp.toFloat()
+            fill.color = when {
+                frac > 0.5f -> Color.rgb(76, 175, 80)
+                frac > 0.25f -> Color.rgb(255, 193, 7)
+                else -> Color.rgb(244, 67, 54)
+            }
+            if (frac > 0f) canvas.drawRoundRect(box.left, by, box.left + bw * frac, by + bh, bh / 2, bh / 2, fill)
+            text.textSize = 12 * dp
+            canvas.drawText("$hp HP", box.left + bw + 6 * dp, by + bh, text)
+            text.textSize = 15 * dp
         }
     }
 

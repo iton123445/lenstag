@@ -73,6 +73,14 @@ class Game(myId: String, myName: String, myOutfit: Outfit) {
     fun nameOf(id: String): String = if (id == me.id) me.name else others[id]?.name ?: "?"
     /** Someone else's outfit looks so much like mine that hits could go to the wrong person. */
     fun outfitClash(): Boolean = others.values.any { it.outfit.distance(me.outfit) <= Outfit.SAME_PERSON_MAX }
+    /**
+     * Shows a hit on the victim's health bar straight away. The victim's own phone
+     * has the final say and corrects it with its next hello.
+     */
+    fun predictHit(targetId: String, damage: Int) {
+        others[targetId]?.let { it.hp = (it.hp - damage).coerceAtLeast(0) }
+    }
+
     fun winner(): Player? = allPlayers().firstOrNull { it.kills >= KILLS_TO_WIN }
     fun respawnInMs(now: Long): Long? = if (me.alive) null else (respawnAt - now).coerceAtLeast(0)
     fun isProtected(now: Long) = me.alive && now < protectedUntil
