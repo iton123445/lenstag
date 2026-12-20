@@ -34,7 +34,8 @@ A new build is made automatically every time the code changes. **Updating is bui
 - Aim at the **head** (it lights up yellow) for a **headshot**: double damage.
 - **Health regenerates:** after 5 seconds without being hit you heal 10 HP per second.
 - At 0 health **you die** and respawn after **10 seconds** with full health and ammo, plus 3 seconds of spawn protection.
-- The first player to **10 kills** wins.
+- The first player to **10 kills** wins: the winner gets a **VICTORY** screen with confetti and a fanfare, everyone else sees who won.
+- A kill feed at the top shows who eliminated whom, who respawned, joined or left. Your own kills pop up as **ENEMY DOWN**.
 
 ## Tips for reliable hits
 
@@ -55,6 +56,7 @@ Only play with people who know they're in the game, in a private space such as a
   - **Who was hit:** each player scans their own outfit, a color histogram of the upper and lower chest that includes black, grey and white. Phones share these scans. A shot compares the outfit under the crosshair with every scan, and only counts a hit when one player is clearly the closest.
   - **Fairness:** each phone owns its own health. A shooter sends "I hit Blue"; the victim's phone applies the damage and announces when it dies. This needs no central server.
   - **Connections:** UDP broadcast for LAN, Google Nearby Connections for Bluetooth, and a public MQTT broker for internet play.
+- `tools/weapon-render/`: draws the first-person guns and hands in 3D with three.js and saves them as `app/src/main/assets/weapons/*.webp`, plus `weapons.json` with each muzzle's position. To change the art, run `npm install` and then `node render.mjs` there (it uses Playwright's Chromium).
 - `.github/workflows/build.yml`: GitHub Actions tests the code, builds the APK and publishes it to Releases on every push to `main`.
 
 `app/debug.keystore` is a throwaway signing key, kept in the repository so that each new build installs over the previous one. Use your own private key if you ever publish to the Play Store.

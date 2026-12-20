@@ -1,0 +1,8 @@
+{
+  "name": "lenstag-weapon-render",
+  "private": true,
+  "description": "Renders the first-person weapon images used by the app (see README in this folder).",
+  "type": "module",
+  "scripts": { "render": "node render.mjs" },
+  "dependencies": { "three": "0.171.0" }
+}

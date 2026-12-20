@@ -42,6 +42,36 @@ class LaunchTest {
 
     @Test fun practiceWithRifleStarts() = runGame(Mode.PRACTICE, Weapons.RIFLE.name)
 
+    /** Every new overlay (feed, banner, muzzle flash, victory, defeat) draws without crashing. */
+    @Test fun celebrationScreensDraw() {
+        val controller = Robolectric.buildActivity(GameActivity::class.java, gameIntent(Mode.PRACTICE, Weapons.RIFLE.name))
+        controller.setup()
+        val hud = controller.get().findViewById<HudView>(R.id.hud)
+        hud.layout(0, 0, 1600, 800)
+        val canvas = Canvas(Bitmap.createBitmap(1600, 800, Bitmap.Config.ARGB_8888))
+        val now = android.os.SystemClock.elapsedRealtime()
+        val s = hud.state
+        s.rows = listOf(
+            HudView.Row("Tester", 0xFFFF0000.toInt(), 10, 2, true, true),
+            HudView.Row("Ben", 0xFF00FF00.toInt(), 6, 10, false, false),
+        )
+        s.feed = listOf(HudView.FeedItem("You ▸ Ben", 0xFFFFD600.toInt(), now), HudView.FeedItem("Ben respawned", 0xFF40C4FF.toInt(), now - 3800))
+        s.banner = HudView.Banner("ENEMY DOWN", "You eliminated Ben", 0xFFFF5252.toInt(), now - 100)
+        s.muzzleAt = now - 20
+        s.swapAt = now - 100
+        hud.draw(canvas)
+        s.reload = 0.5f
+        s.rifle = false
+        hud.draw(canvas)
+        for (victory in listOf(true, false)) {
+            for (age in listOf(0L, 200L, 5000L)) {
+                s.matchEnd = HudView.MatchEnd(victory, "Ben", now - age)
+                hud.draw(canvas)
+            }
+        }
+        controller.pause().stop().destroy()
+    }
+
     @Test fun lobbyStarts() {
         Robolectric.buildActivity(MainActivity::class.java).setup().pause().stop().destroy()
     }

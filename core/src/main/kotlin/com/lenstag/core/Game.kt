@@ -1,5 +1,14 @@
 package com.lenstag.core
 
+/** Something worth telling the player about: shown as a pop-up and played as a sound. */
+sealed class GameEvent {
+    data class Joined(val name: String) : GameEvent()
+    data class Left(val name: String) : GameEvent()
+    data class Died(val victim: String, val killer: String, val victimIsMe: Boolean, val killerIsMe: Boolean) : GameEvent()
+    data class Respawned(val name: String, val isMe: Boolean = false) : GameEvent()
+    data class Won(val winner: String, val isMe: Boolean) : GameEvent()
+}
+
 class Player(
     val id: String,
     var name: String,
@@ -41,6 +50,11 @@ class Game(myId: String, myName: String, myOutfit: Outfit) {
     private var lastDamageAt = Long.MIN_VALUE / 2
     private var lastUpdate = Long.MIN_VALUE / 2
     private var regenCarry = 0f
+    private val events = ArrayList<GameEvent>()
+    private var winAnnounced = false
+
+    /** Events since the last call, oldest first. */
+    fun takeEvents(): List<GameEvent> = events.toList().also { events.clear() }
 
     /** True when the last hit I took was to the head. */
     var lastHitWasHeadshot = false
@@ -69,7 +83,11 @@ class Game(myId: String, myName: String, myOutfit: Outfit) {
         when (msg) {
             is Msg.Hello -> {
                 if (msg.id == me.id) return emptyList()
-                val p = others.getOrPut(msg.id) { Player(msg.id, msg.name, msg.outfit) }
+                val p = others.getOrPut(msg.id) {
+                    events += GameEvent.Joined(msg.name)
+                    Player(msg.id, msg.name, msg.outfit).also { it.alive = msg.alive }
+                }
+                if (!p.alive && msg.alive) events += GameEvent.Respawned(msg.name)
                 p.name = msg.name
                 p.outfit = msg.outfit
                 p.hp = msg.hp
@@ -89,14 +107,17 @@ class Game(myId: String, myName: String, myOutfit: Outfit) {
                     me.deaths++
                     respawnAt = now + RESPAWN_MS
                     killedBy = nameOf(msg.from)
+                    events += GameEvent.Died(me.name, nameOf(msg.from), victimIsMe = true, killerIsMe = false)
                     return listOf(Msg.Died(me.id, msg.from), me.toHello())
                 }
             }
             is Msg.Died -> {
-                if (msg.by == me.id && msg.id != me.id) me.kills++
+                if (msg.id == me.id) return emptyList() // my own death, already handled
+                if (msg.by == me.id) me.kills++
                 others[msg.id]?.let { it.alive = false; it.hp = 0 }
+                events += GameEvent.Died(nameOf(msg.id), nameOf(msg.by), victimIsMe = false, killerIsMe = msg.by == me.id)
             }
-            is Msg.Bye -> others.remove(msg.id)
+            is Msg.Bye -> others.remove(msg.id)?.let { events += GameEvent.Left(it.name) }
         }
         return emptyList()
     }
@@ -122,7 +143,18 @@ class Game(myId: String, myName: String, myOutfit: Outfit) {
             respawnAt = -1
             protectedUntil = now + SPAWN_PROTECT_MS
             killedBy = null
+            events += GameEvent.Respawned(me.name, isMe = true)
         }
-        others.values.removeAll { now - it.lastSeen > PEER_TIMEOUT_MS }
+        val gone = others.values.filter { now - it.lastSeen > PEER_TIMEOUT_MS }
+        for (p in gone) {
+            others.remove(p.id)
+            events += GameEvent.Left(p.name)
+        }
+        if (!winAnnounced) {
+            winner()?.let {
+                winAnnounced = true
+                events += GameEvent.Won(it.name, isMe = it.id == me.id)
+            }
+        }
     }
 }

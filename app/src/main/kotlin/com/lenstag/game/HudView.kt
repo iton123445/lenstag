@@ -1,6 +1,8 @@
 package com.lenstag.game
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -12,6 +14,8 @@ import android.graphics.Shader
 import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.View
+import org.json.JSONObject
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -23,6 +27,15 @@ class HudView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
 
     /** A number that floats up from the crosshair when a shot lands, e.g. "-25" or "HEADSHOT -50". */
     data class Popup(val text: String, val color: Int, val at: Long)
+
+    /** One line in the kill feed, e.g. "Ana ▸ Ben" or "Ben respawned". */
+    data class FeedItem(val text: String, val color: Int, val at: Long)
+
+    /** A big announcement across the top of the screen: "ENEMY DOWN", "BACK IN THE FIGHT"... */
+    data class Banner(val title: String, val sub: String, val color: Int, val at: Long)
+
+    /** End of the match. [victory] is true on the winner's phone. */
+    data class MatchEnd(val victory: Boolean, val winner: String, val at: Long)
 
     class State {
         var hp = 100
@@ -44,7 +57,9 @@ class HudView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
         var targetColor: Int? = null
         var centerTitle: String? = null
         var centerSub: String? = null
-        var feed: List<String> = emptyList()
+        var feed: List<FeedItem> = emptyList()
+        var banner: Banner? = null
+        var matchEnd: MatchEnd? = null
         var popups: List<Popup> = emptyList()
         var muzzleAt = 0L
         var hitMarkerAt = 0L
@@ -77,12 +92,31 @@ class HudView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
     private val bulletPath = buildBullet()
     private val heartPath = buildHeart()
 
+    /** First-person gun pictures rendered by tools/weapon-render, with the muzzle's spot in each. */
+    private class GunArt(val bitmap: Bitmap, val muzzleX: Float, val muzzleY: Float)
+    private val gunArt: Map<String, GunArt> = loadGunArt()
+    private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+
+    private fun loadGunArt(): Map<String, GunArt> = runCatching {
+        val json = JSONObject(context.assets.open("weapons/weapons.json").bufferedReader().use { it.readText() })
+        listOf("rifle", "pistol").mapNotNull { name ->
+            val bmp = context.assets.open("weapons/$name.webp").use { BitmapFactory.decodeStream(it) } ?: return@mapNotNull null
+            val m = json.getJSONObject(name).getJSONArray("muzzle")
+            name to GunArt(bmp, m.getDouble(0).toFloat(), m.getDouble(1).toFloat())
+        }.toMap()
+    }.getOrDefault(emptyMap())
+
     override fun onDraw(canvas: Canvas) {
         val now = SystemClock.elapsedRealtime()
         val w = width.toFloat()
         val h = height.toFloat()
         val s = state
 
+        val end = s.matchEnd
+        if (end != null) {
+            drawMatchEnd(canvas, s, end, w, h, now)
+            return
+        }
         if (s.respawnSecs != null) {
             drawDeathScreen(canvas, s, w, h, now)
             drawHealth(canvas, s, now)
@@ -102,17 +136,16 @@ class HudView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
         text.textAlign = Paint.Align.CENTER
         canvas.drawText(s.status, w / 2, 24 * dp, text)
         text.textAlign = Paint.Align.LEFT
-        mid.textSize = 16 * dp
-        s.feed.forEachIndexed { i, line -> canvas.drawText(line, w / 2, 50 * dp + i * 22 * dp, mid) }
-        mid.textSize = 18 * dp
+        drawFeed(canvas, s, w, now)
+        drawBanner(canvas, s, w, h, now)
 
-        // Muzzle flash: brief warm glow from where the gun is.
+        // Muzzle flash: brief warm glow over the whole picture, from the gun.
         val sinceShot = now - s.muzzleAt
         if (sinceShot < 70) {
             val a = 1f - sinceShot / 70f
             fill.shader = RadialGradient(
-                w / 2, h * 0.62f, max(w, h) * 0.5f,
-                Color.argb((150 * a).toInt(), 255, 220, 140), Color.TRANSPARENT, Shader.TileMode.CLAMP,
+                w / 2, h * 0.6f, max(w, h) * 0.5f,
+                Color.argb((110 * a).toInt(), 255, 220, 140), Color.TRANSPARENT, Shader.TileMode.CLAMP,
             )
             canvas.drawRect(0f, 0f, w, h, fill)
             fill.shader = null
@@ -264,6 +297,55 @@ class HudView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
     // ---- weapon picture -----------------------------------------------------------
 
     private fun drawWeapon(canvas: Canvas, s: State, w: Float, h: Float, now: Long) {
+        val art = gunArt[if (s.rifle) "rifle" else "pistol"] ?: return drawWeaponShape(canvas, s, w, h, now)
+        // The picture is a full 16:9 first-person frame with the gun at the bottom centre:
+        // fit it to the screen height and centre it.
+        val ih = h
+        val iw = ih * art.bitmap.width / art.bitmap.height
+        val sinceShot = (now - s.muzzleAt).toFloat()
+        val kickMs = if (s.rifle) 90f else 150f
+        val recoil = if (sinceShot < kickMs) sin((1f - sinceShot / kickMs) * Math.PI / 2).toFloat() else 0f
+        val reload = s.reload
+        val dip = if (reload != null) sin(reload * Math.PI).toFloat() else 0f
+        val swapK = ((now - s.swapAt) / 300f).coerceIn(0f, 1f)
+        val raise = (1f - swapK) * (1f - swapK)
+        // Gentle breathing sway so the gun feels held, not pasted on.
+        val swayX = sin(now / 900.0).toFloat() * 4 * dp
+        val swayY = cos(now / 450.0).toFloat() * 2.5f * dp
+
+        val left = (w - iw) / 2 + swayX
+        val top = h - ih + swayY + recoil * (if (s.rifle) 10f else 18f) * dp + dip * h * 0.35f + raise * h * 0.6f
+        canvas.save()
+        // Pivot around the bottom centre: the gun kicks up and tilts on reload.
+        canvas.rotate(-recoil * (if (s.rifle) 1.5f else 4f) + dip * 18f, w / 2, h)
+        canvas.drawBitmap(art.bitmap, null, RectF(left, top, left + iw, top + ih), bitmapPaint)
+
+        if (sinceShot < 60f) {
+            val mx = left + art.muzzleX * iw
+            val my = top + art.muzzleY * ih - recoil * 4 * dp
+            val a = 1f - sinceShot / 60f
+            val r = (if (s.rifle) 34f else 42f) * dp * (0.8f + 0.4f * a)
+            fill.shader = RadialGradient(
+                mx, my, r,
+                intArrayOf(Color.argb((255 * a).toInt(), 255, 255, 225), Color.argb((210 * a).toInt(), 255, 170, 40), Color.TRANSPARENT),
+                floatArrayOf(0f, 0.35f, 1f), Shader.TileMode.CLAMP,
+            )
+            canvas.drawCircle(mx, my, r, fill)
+            fill.shader = null
+            // A few spikes so it reads as a flash, not a glow.
+            stroke.color = Color.argb((230 * a).toInt(), 255, 230, 150)
+            stroke.strokeWidth = 3 * dp
+            val spin = (s.muzzleAt % 90).toFloat()
+            for (k in 0 until 5) {
+                val ang = Math.toRadians((spin + k * 72).toDouble())
+                canvas.drawLine(mx, my, mx + cos(ang).toFloat() * r * 1.3f, my + sin(ang).toFloat() * r * 1.3f, stroke)
+            }
+        }
+        canvas.restore()
+    }
+
+    /** Fallback when the gun pictures can't be loaded: a flat side-view outline. */
+    private fun drawWeaponShape(canvas: Canvas, s: State, w: Float, h: Float, now: Long) {
         val path = if (s.rifle) riflePath else pistolPath
         val unitW = if (s.rifle) 200f else 100f
         val targetW = if (s.rifle) min(w * 0.42f, h * 0.95f) else min(w * 0.22f, h * 0.48f)
@@ -307,6 +389,165 @@ class HudView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
             fill.shader = null
         }
         canvas.restore()
+    }
+
+    // ---- kill feed and banners ---------------------------------------------------
+
+    private fun drawFeed(canvas: Canvas, s: State, w: Float, now: Long) {
+        text.textAlign = Paint.Align.CENTER
+        text.textSize = 14 * dp
+        var y = 46 * dp
+        for (item in s.feed) {
+            val age = now - item.at
+            val slide = (age / 180f).coerceIn(0f, 1f)
+            val fade = if (age > 3500) (1f - (age - 3500) / 500f).coerceIn(0f, 1f) else 1f
+            val tw = text.measureText(item.text)
+            val x = w / 2 + (1f - slide) * 60 * dp
+            fill.color = Color.argb((140 * fade).toInt(), 0, 0, 0)
+            canvas.drawRoundRect(x - tw / 2 - 12 * dp, y - 15 * dp, x + tw / 2 + 12 * dp, y + 6 * dp, 10 * dp, 10 * dp, fill)
+            fill.color = item.color
+            fill.alpha = (255 * fade).toInt()
+            canvas.drawRect(x - tw / 2 - 12 * dp, y - 15 * dp, x - tw / 2 - 9 * dp, y + 6 * dp, fill)
+            fill.alpha = 255
+            text.color = item.color
+            text.alpha = (255 * fade).toInt()
+            canvas.drawText(item.text, x, y, text)
+            y += 26 * dp
+        }
+        text.alpha = 255
+        text.color = Color.WHITE
+        text.textSize = 15 * dp
+        text.textAlign = Paint.Align.LEFT
+    }
+
+    private fun drawBanner(canvas: Canvas, s: State, w: Float, h: Float, now: Long) {
+        val b = s.banner ?: return
+        val age = now - b.at
+        if (age > 2200) return
+        // Punch in (overshoot), hold, fade out.
+        val inK = (age / 220f).coerceIn(0f, 1f)
+        val pop = 1f + 0.35f * sin(inK * Math.PI).toFloat() * (1f - inK) + (1f - inK) * 0.6f
+        val alpha = if (age > 1700) 1f - (age - 1700) / 500f else 1f
+        val cy = h * 0.27f
+        // Coloured stripe behind the words.
+        fill.shader = LinearGradient(
+            0f, 0f, w, 0f,
+            intArrayOf(Color.TRANSPARENT, withAlpha(b.color, (150 * alpha).toInt()), Color.TRANSPARENT),
+            null, Shader.TileMode.CLAMP,
+        )
+        val bandH = 34 * dp * inK
+        canvas.drawRect(0f, cy - bandH, w, cy + bandH * 0.9f, fill)
+        fill.shader = null
+        canvas.save()
+        canvas.scale(pop, pop, w / 2, cy)
+        big.textSize = 36 * dp
+        big.color = Color.WHITE
+        big.alpha = (255 * alpha).toInt()
+        canvas.drawText(b.title, w / 2, cy + 4 * dp, big)
+        canvas.restore()
+        mid.alpha = (255 * alpha).toInt()
+        canvas.drawText(b.sub, w / 2, cy + 26 * dp, mid)
+        mid.alpha = 255
+        big.alpha = 255
+        big.textSize = 40 * dp
+    }
+
+    private fun withAlpha(c: Int, a: Int) = Color.argb(a.coerceIn(0, 255), Color.red(c), Color.green(c), Color.blue(c))
+
+    // ---- end of match ---------------------------------------------------------------
+
+    private val confettiColors = intArrayOf(
+        Color.rgb(255, 214, 0), Color.rgb(255, 82, 82), Color.rgb(64, 196, 255),
+        Color.rgb(105, 240, 174), Color.rgb(224, 64, 251), Color.WHITE,
+    )
+
+    private fun drawMatchEnd(canvas: Canvas, s: State, end: MatchEnd, w: Float, h: Float, now: Long) {
+        val age = (now - end.at).coerceAtLeast(0)
+        val t = age / 1000f
+        if (end.victory) {
+            // Golden sunburst behind everything.
+            canvas.drawColor(Color.argb(150, 20, 14, 0))
+            val cx = w / 2
+            val cy = h * 0.36f
+            fill.color = Color.argb(40, 255, 214, 0)
+            canvas.save()
+            canvas.rotate(t * 12f, cx, cy)
+            val ray = max(w, h)
+            for (k in 0 until 12) {
+                val p = Path()
+                p.moveTo(cx, cy)
+                val a1 = Math.toRadians(k * 30.0)
+                val a2 = Math.toRadians(k * 30.0 + 12)
+                p.lineTo(cx + cos(a1).toFloat() * ray, cy + sin(a1).toFloat() * ray)
+                p.lineTo(cx + cos(a2).toFloat() * ray, cy + sin(a2).toFloat() * ray)
+                p.close()
+                canvas.drawPath(p, fill)
+            }
+            canvas.restore()
+            drawConfetti(canvas, w, h, t)
+        } else {
+            canvas.drawColor(Color.argb(190, 10, 10, 18))
+        }
+
+        // Title slams in.
+        val k = (age / 350f).coerceIn(0f, 1f)
+        val scale = 1f + (1f - k) * 1.5f
+        val title = if (end.victory) "VICTORY" else "DEFEAT"
+        big.textSize = 64 * dp
+        big.color = if (end.victory) Color.rgb(255, 214, 0) else Color.rgb(255, 82, 82)
+        big.alpha = (255 * k).toInt()
+        canvas.save()
+        canvas.scale(scale, scale, w / 2, h * 0.36f)
+        canvas.drawText(title, w / 2, h * 0.36f, big)
+        canvas.restore()
+        big.alpha = 255
+        big.color = Color.WHITE
+        big.textSize = 40 * dp
+
+        val sub = if (end.victory) "You were first to ${com.lenstag.core.Game.KILLS_TO_WIN} kills!" else "${end.winner} wins the match"
+        mid.alpha = (255 * ((age - 300) / 400f).coerceIn(0f, 1f)).toInt()
+        canvas.drawText(sub, w / 2, h * 0.36f + 34 * dp, mid)
+
+        // Final standings.
+        var y = h * 0.36f + 74 * dp
+        mid.textSize = 16 * dp
+        for ((i, r) in s.rows.sortedByDescending { it.kills }.take(5).withIndex()) {
+            val medal = when (i) { 0 -> "🥇"; 1 -> "🥈"; 2 -> "🥉"; else -> "  " }
+            mid.color = if (r.isMe) Color.rgb(255, 214, 0) else Color.WHITE
+            canvas.drawText("$medal ${r.name}   ${r.kills} kills · ${r.deaths} deaths", w / 2, y, mid)
+            y += 24 * dp
+        }
+        mid.color = Color.WHITE
+        mid.textSize = 18 * dp
+        canvas.drawText("Press ✕ to leave", w / 2, h - 24 * dp, mid)
+        mid.alpha = 255
+    }
+
+    /** A repeatable 0..1 value for confetti piece [i]. */
+    private fun rand(i: Int, salt: Int): Float {
+        var x = (i * 374761393 + salt * 668265263).toLong() and 0xffffffffL
+        x = (x xor (x ushr 13)) * 1274126177L and 0xffffffffL
+        return (x % 10000) / 10000f
+    }
+
+    private fun drawConfetti(canvas: Canvas, w: Float, h: Float, t: Float) {
+        // Every piece is a pure function of its index and the time, so nothing needs storing.
+        for (i in 0 until 120) {
+            val r1 = rand(i, 1)
+            val r2 = rand(i, 2)
+            val r3 = rand(i, 3)
+            val speed = h * (0.25f + 0.35f * r2)
+            val start = -h * 0.2f - r3 * h * 1.2f
+            val y = (start + t * speed) % (h * 1.4f) - h * 0.1f
+            val x = r1 * w + sin(t * (1.5f + r3 * 2f) + i).toFloat() * 24 * dp
+            fill.color = confettiColors[i % confettiColors.size]
+            canvas.save()
+            canvas.rotate(t * (120f + 240f * r2) + i * 37f, x, y)
+            val pw = (5 + 4 * r3) * dp
+            canvas.scale(1f, cos(t * (4f + r1 * 4f) + i).toFloat().coerceIn(-1f, 1f), x, y) // flutter
+            canvas.drawRect(x - pw, y - pw * 0.4f, x + pw, y + pw * 0.4f, fill)
+            canvas.restore()
+        }
     }
 
     // ---- health and ammo panels -------------------------------------------------

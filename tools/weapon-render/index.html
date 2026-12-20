@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<script type="importmap">
+{ "imports": {
+  "three": "./node_modules/three/build/three.module.js",
+  "three/addons/": "./node_modules/three/examples/jsm/"
+} }
+</script>
+</head>
+<body style="margin:0;background:transparent">
+<script type="module">
+import { renderWeapon } from './scene.js';
+window.renderWeapon = (name, w, h, bg, type, quality) => {
+  const { muzzle, canvas } = renderWeapon(name, w, h, bg);
+  const data = canvas.toDataURL(type || 'image/webp', quality || 0.9);
+  canvas.remove();
+  return { muzzle, data };
+};
+window.ready = true;
+</script>
+</body>
+</html>

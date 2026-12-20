@@ -29,6 +29,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.lenstag.core.Deduper
 import com.lenstag.core.Game
+import com.lenstag.core.GameEvent
 import com.lenstag.core.Msg
 import com.lenstag.core.Player
 import com.lenstag.core.Outfit
@@ -55,6 +56,13 @@ class GameActivity : ComponentActivity() {
         private const val HELLO_MS = 1000L
         /** Ignore camera results older than this when deciding if a shot hit. */
         private const val DETECTION_MAX_AGE_MS = 400L
+
+        private const val RED = 0xFFFF5252.toInt()
+        private const val GREEN = 0xFF69F0AE.toInt()
+        private const val GOLD = 0xFFFFD600.toInt()
+        private const val CYAN = 0xFF40C4FF.toInt()
+        private const val GREY = 0xFFB0BEC5.toInt()
+        private const val WHITE = 0xFFFFFFFF.toInt()
     }
 
     private lateinit var hud: HudView
@@ -74,7 +82,7 @@ class GameActivity : ComponentActivity() {
     private var triggerHeld = false
     private var lastHello = 0L
     private var wasAlive = true
-    private val feed = ArrayDeque<Pair<String, Long>>()
+    private val feed = ArrayDeque<HudView.FeedItem>()
     private val popups = ArrayDeque<HudView.Popup>()
     private var lastHeartbeat = 0L
     private var lastCountdownSec = -1
@@ -315,24 +323,65 @@ class GameActivity : ComponentActivity() {
         if ((msg is Msg.Hit || msg is Msg.Died) && !deduper.firstTime(wire, now)) return
 
         val hpBefore = game.me.hp
-        val killsBefore = game.me.kills
         val replies = game.receive(msg, now)
 
         if (game.me.hp < hpBefore && game.me.alive) {
             hud.state.hurtAt = now
             sfx.play(Sfx.Sound.HURT)
             sfx.vibrate(if (game.lastHitWasHeadshot) 220 else 130)
-            if (game.lastHitWasHeadshot) addFeed("Headshot from ${game.nameOf((msg as Msg.Hit).from)}!")
+            if (game.lastHitWasHeadshot) addFeed("Headshot from ${game.nameOf((msg as Msg.Hit).from)}!", RED)
         }
-        if (game.me.kills > killsBefore && msg is Msg.Died) {
-            sfx.play(Sfx.Sound.KILL)
-            sfx.vibrate(60)
-            addFeed("You killed ${game.nameOf(msg.id)}!")
-        } else if (msg is Msg.Died && msg.id != game.me.id) {
-            addFeed("${game.nameOf(msg.by)} killed ${game.nameOf(msg.id)}")
-        }
-        if (msg is Msg.Bye) addFeed("A player left")
         for (r in replies) send(r)
+        handleEvents(now)
+    }
+
+    /** Turns what happened in the match into banners, feed lines, sounds and the end screen. */
+    private fun handleEvents(now: Long) {
+        for (e in game.takeEvents()) when (e) {
+            is GameEvent.Joined -> {
+                addFeed("${e.name} joined", GREEN)
+                sfx.play(Sfx.Sound.BEEP, 0.4f)
+            }
+            is GameEvent.Left -> addFeed("${e.name} left", GREY)
+            is GameEvent.Died -> when {
+                e.victimIsMe -> addFeed("${e.killer} ▸ you", RED)
+                e.killerIsMe -> {
+                    val kills = game.me.kills
+                    addFeed("You ▸ ${e.victim}", GOLD)
+                    hud.state.banner = HudView.Banner(
+                        "ENEMY DOWN", "You eliminated ${e.victim} · $kills/${Game.KILLS_TO_WIN} kills", RED, now,
+                    )
+                    sfx.play(Sfx.Sound.KILL)
+                    sfx.vibrate(80)
+                }
+                else -> addFeed("${e.killer} ▸ ${e.victim}", WHITE)
+            }
+            is GameEvent.Respawned -> if (e.isMe) {
+                hud.state.banner = HudView.Banner("BACK IN THE FIGHT", "Spawn protection for 3 seconds", GREEN, now)
+            } else {
+                addFeed("${e.name} respawned", CYAN)
+                sfx.play(Sfx.Sound.BEEP, 0.35f, rate = 0.75f)
+            }
+            is GameEvent.Won -> {
+                triggerHeld = false
+                hud.state.matchEnd = HudView.MatchEnd(e.isMe, e.winner, now)
+                if (e.isMe) {
+                    sfx.play(Sfx.Sound.VICTORY)
+                    vibratePattern(listOf(80L, 120L, 80L, 120L, 300L))
+                } else {
+                    sfx.play(Sfx.Sound.DEFEAT)
+                    sfx.vibrate(400, 160)
+                }
+            }
+        }
+    }
+
+    private fun vibratePattern(pulses: List<Long>) {
+        var at = 0L
+        for ((i, ms) in pulses.withIndex()) {
+            if (i % 2 == 0) main.postDelayed({ sfx.vibrate(ms) }, at)
+            at += ms
+        }
     }
 
     /** Main color of an outfit, for dots and labels on screen. */
@@ -343,9 +392,9 @@ class GameActivity : ComponentActivity() {
         while (popups.size > 4) popups.removeLast()
     }
 
-    private fun addFeed(line: String) {
-        feed.addFirst(line to now())
-        while (feed.size > 3) feed.removeLast()
+    private fun addFeed(line: String, color: Int) {
+        feed.addFirst(HudView.FeedItem(line, color, now()))
+        while (feed.size > 4) feed.removeLast()
     }
 
     // ---- main loop -----------------------------------------------------------
@@ -354,6 +403,7 @@ class GameActivity : ComponentActivity() {
         override fun run() {
             val now = now()
             game.update(now)
+            handleEvents(now)
             if (now - lastHello >= HELLO_MS) {
                 lastHello = now
                 send(game.me.toHello())
@@ -362,7 +412,6 @@ class GameActivity : ComponentActivity() {
 
             if (!wasAlive && game.me.alive) {
                 sfx.play(Sfx.Sound.RESPAWN)
-                addFeed("You're back!")
                 // Respawn with full magazines.
                 weapons.values.forEach { it.refill() }
             }
@@ -443,12 +492,8 @@ class GameActivity : ComponentActivity() {
             else -> "Unknown outfit"
         }
 
-        val winner = game.winner()
         when {
-            winner != null -> {
-                s.centerTitle = if (winner.id == me.id) "YOU WIN!" else "${winner.name.uppercase()} WINS"
-                s.centerSub = "First to ${Game.KILLS_TO_WIN} kills · press ✕ to leave"
-            }
+            s.matchEnd != null -> { s.centerTitle = null; s.centerSub = null } // the end screen shows it
             !me.alive -> { s.centerTitle = null; s.centerSub = null } // the death screen shows it
             game.isProtected(now) -> {
                 s.centerTitle = null
@@ -465,8 +510,8 @@ class GameActivity : ComponentActivity() {
             else -> { s.centerTitle = null; s.centerSub = null }
         }
 
-        while (feed.isNotEmpty() && now - feed.last().second > 4000) feed.removeLast()
-        s.feed = feed.map { it.first }
+        while (feed.isNotEmpty() && now - feed.last().at > 4000) feed.removeLast()
+        s.feed = feed.toList()
         hud.invalidate()
     }
 }

@@ -43,6 +43,8 @@ class Sfx(context: Context) {
         EMPTY, RELOAD, SWAP,
         /** Low-health warning and the respawn countdown. */
         HEARTBEAT, BEEP,
+        /** End of the match: a fanfare for the winner, a falling tune for everyone else. */
+        VICTORY, DEFEAT,
     }
 
     private val pool = SoundPool.Builder()
@@ -128,6 +130,23 @@ class Sfx(context: Context) {
         Sound.SWAP -> mix(scale(lowNoise(0.18f, 0.6f, 20f), 0.5f), click(0.14f, 1700f, 0.04f))
         Sound.HEARTBEAT -> mix(sweep(0.16f, 70f, 40f, 22f), delay(scale(sweep(0.16f, 65f, 38f, 22f), 0.7f), 0.24f))
         Sound.BEEP -> bell(880f, 0.15f, 18f)
+        Sound.VICTORY -> concat(
+            bell(523f, 0.11f, 12f), bell(523f, 0.11f, 12f), bell(523f, 0.11f, 12f),
+            mix(bell(659f, 0.3f, 6f), scale(bell(1319f, 0.3f, 8f), 0.3f)),
+            bell(587f, 0.14f, 10f),
+            mix(
+                bell(1047f, 1.1f, 2.6f),
+                scale(bell(784f, 1.1f, 2.6f), 0.7f),
+                scale(bell(659f, 1.1f, 2.6f), 0.6f),
+                scale(bell(523f, 1.1f, 2.6f), 0.5f),
+            ),
+        )
+        Sound.DEFEAT -> concat(
+            mix(bell(392f, 0.32f, 5f), scale(bell(196f, 0.32f, 5f), 0.5f)),
+            mix(bell(370f, 0.32f, 5f), scale(bell(185f, 0.32f, 5f), 0.5f)),
+            mix(bell(349f, 0.32f, 5f), scale(bell(175f, 0.32f, 5f), 0.5f)),
+            mix(bell(330f, 1.0f, 2.5f), scale(bell(165f, 1.0f, 2.5f), 0.5f), scale(bell(247f, 1.0f, 2.5f), 0.4f)),
+        )
     }
 
     private fun len(sec: Float) = FloatArray((rate * sec).toInt().coerceAtLeast(1))
