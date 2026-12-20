@@ -53,6 +53,7 @@ class ScanActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_scan)
+        keepContentInSafeArea()
         previewView = findViewById(R.id.scanPreview)
         previewView.scaleType = PreviewView.ScaleType.FILL_CENTER
         overlay = findViewById(R.id.scanOverlay)

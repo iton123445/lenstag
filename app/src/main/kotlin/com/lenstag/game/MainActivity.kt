@@ -54,6 +54,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        keepContentInSafeArea()
         nameInput = findViewById(R.id.nameInput)
         roomInput = findViewById(R.id.roomInput)
         outfitSwatches = findViewById(R.id.outfitSwatches)
