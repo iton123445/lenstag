@@ -44,6 +44,8 @@ class HudView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
         var myColor = Color.WHITE
         var weapon = ""
         var rifle = false
+        /** 0 = gun at the hip, 1 = aiming down the sights. */
+        var scope = 0f
         var ammo = 0
         var mag = 0
         var reload: Float? = null
@@ -93,7 +95,7 @@ class HudView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
     private val heartPath = buildHeart()
 
     /** First-person gun pictures rendered by tools/weapon-render, with the muzzle's spot in each. */
-    private class GunArt(val bitmap: Bitmap, val muzzleX: Float, val muzzleY: Float)
+    private class GunArt(val bitmap: Bitmap, val muzzleX: Float, val muzzleY: Float, val ads: Bitmap?, val adsMuzzleY: Float)
     private val gunArt: Map<String, GunArt> = loadGunArt()
     private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
 
@@ -101,8 +103,11 @@ class HudView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
         val json = JSONObject(context.assets.open("weapons/weapons.json").bufferedReader().use { it.readText() })
         listOf("rifle", "pistol").mapNotNull { name ->
             val bmp = context.assets.open("weapons/$name.webp").use { BitmapFactory.decodeStream(it) } ?: return@mapNotNull null
-            val m = json.getJSONObject(name).getJSONArray("muzzle")
-            name to GunArt(bmp, m.getDouble(0).toFloat(), m.getDouble(1).toFloat())
+            val info = json.getJSONObject(name)
+            val m = info.getJSONArray("muzzle")
+            val ads = runCatching { context.assets.open("weapons/${name}_ads.webp").use { BitmapFactory.decodeStream(it) } }.getOrNull()
+            val adsY = info.optJSONArray("adsMuzzle")?.getDouble(1)?.toFloat() ?: 0.6f
+            name to GunArt(bmp, m.getDouble(0).toFloat(), m.getDouble(1).toFloat(), ads, adsY)
         }.toMap()
     }.getOrDefault(emptyMap())
 
@@ -126,7 +131,7 @@ class HudView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
 
         drawBody(canvas, s, w, h)
         drawWeapon(canvas, s, w, h, now)
-        drawCrosshair(canvas, s, w / 2, h / 2, now)
+        if (s.scope < 0.6f) drawCrosshair(canvas, s, w / 2, h / 2, now) else drawScopeReticle(canvas, s, w, h, now)
         drawPopups(canvas, s, w / 2, h / 2, now)
         drawHealth(canvas, s, now)
         drawAmmo(canvas, s, now)
@@ -318,11 +323,29 @@ class HudView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
         canvas.save()
         // Pivot around the bottom centre: the gun kicks up and tilts on reload.
         canvas.rotate(-recoil * (if (s.rifle) 1.5f else 4f) + dip * 18f, w / 2, h)
-        canvas.drawBitmap(art.bitmap, null, RectF(left, top, left + iw, top + ih), bitmapPaint)
+        val k = if (art.ads != null) s.scope else 0f
+        if (k < 1f) {
+            // Hip picture slides down and fades as the gun comes up to the eye.
+            val drop = k * h * 0.25f
+            bitmapPaint.alpha = (255 * (1f - k)).toInt()
+            canvas.drawBitmap(art.bitmap, null, RectF(left, top + drop, left + iw, top + ih + drop), bitmapPaint)
+        }
+        if (k > 0f && art.ads != null) {
+            // Aimed picture rises into place and grows slightly, like bringing the sight to your eye.
+            val grow = 0.85f + 0.15f * k
+            val aw = iw * grow
+            val ah = ih * grow
+            val ax = (w - aw) / 2 + swayX * 0.3f
+            val ay = (h - ah) / 2 + (1f - k) * h * 0.2f + (top - (h - ih) - swayY)
+            bitmapPaint.alpha = (255 * k).toInt()
+            canvas.drawBitmap(art.ads, null, RectF(ax, ay, ax + aw, ay + ah), bitmapPaint)
+        }
+        bitmapPaint.alpha = 255
 
         if (sinceShot < 60f) {
             val mx = left + art.muzzleX * iw
-            val my = top + art.muzzleY * ih - recoil * 4 * dp
+            val muzzleY = art.muzzleY + (art.adsMuzzleY - art.muzzleY) * k
+            val my = top + muzzleY * ih - recoil * 4 * dp
             val a = 1f - sinceShot / 60f
             val r = (if (s.rifle) 34f else 42f) * dp * (0.8f + 0.4f * a)
             fill.shader = RadialGradient(
@@ -342,6 +365,50 @@ class HudView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
             }
         }
         canvas.restore()
+    }
+
+    /** While aimed: a glowing red dot for the rifle's sight, a dark ring round the edges for both guns. */
+    private fun drawScopeReticle(canvas: Canvas, s: State, w: Float, h: Float, now: Long) {
+        val a = ((s.scope - 0.6f) / 0.4f).coerceIn(0f, 1f)
+        fill.shader = RadialGradient(
+            w / 2, h / 2, max(w, h) * 0.62f,
+            intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, Color.argb((150 * a).toInt(), 0, 0, 0)),
+            floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP,
+        )
+        canvas.drawRect(0f, 0f, w, h, fill)
+        fill.shader = null
+        val cx = w / 2
+        val cy = h / 2
+        val color = when {
+            s.onHead -> Color.rgb(255, 214, 0)
+            s.onTarget -> Color.rgb(255, 60, 60)
+            else -> Color.rgb(255, 40, 40)
+        }
+        if (s.rifle) {
+            fill.shader = RadialGradient(
+                cx, cy, 9 * dp,
+                intArrayOf(withAlpha(color, (255 * a).toInt()), withAlpha(color, (90 * a).toInt()), Color.TRANSPARENT),
+                floatArrayOf(0f, 0.35f, 1f), Shader.TileMode.CLAMP,
+            )
+            canvas.drawCircle(cx, cy, 9 * dp, fill)
+            fill.shader = null
+        } else {
+            // Pistol: the sights are the aim; add a tiny dot so the exact centre is clear.
+            fill.color = withAlpha(color, (220 * a).toInt())
+            canvas.drawCircle(cx, cy, 2 * dp, fill)
+        }
+        // Hit markers still show while aiming.
+        val head = now - s.headMarkerAt < 260
+        if (now - s.hitMarkerAt < 180 || head) {
+            stroke.color = if (head) Color.rgb(255, 82, 82) else Color.WHITE
+            stroke.strokeWidth = 3 * dp
+            val i = 12 * dp
+            val o = 22 * dp
+            canvas.drawLine(cx - o, cy - o, cx - i, cy - i, stroke)
+            canvas.drawLine(cx + o, cy - o, cx + i, cy - i, stroke)
+            canvas.drawLine(cx - o, cy + o, cx - i, cy + i, stroke)
+            canvas.drawLine(cx + o, cy + o, cx + i, cy + i, stroke)
+        }
     }
 
     /** Fallback when the gun pictures can't be loaded: a flat side-view outline. */

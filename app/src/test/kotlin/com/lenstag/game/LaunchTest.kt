@@ -60,15 +60,35 @@ class LaunchTest {
         s.muzzleAt = now - 20
         s.swapAt = now - 100
         hud.draw(canvas)
+        for (scope in listOf(0.3f, 0.7f, 1f)) {
+            s.scope = scope
+            hud.draw(canvas)
+        }
         s.reload = 0.5f
         s.rifle = false
         hud.draw(canvas)
+        s.scope = 0f
         for (victory in listOf(true, false)) {
             for (age in listOf(0L, 200L, 5000L)) {
                 s.matchEnd = HudView.MatchEnd(victory, "Ben", now - age)
                 hud.draw(canvas)
             }
         }
+        controller.pause().stop().destroy()
+    }
+
+    @Test fun scopeButtonToggles() {
+        val controller = Robolectric.buildActivity(GameActivity::class.java, gameIntent(Mode.PRACTICE, Weapons.RIFLE.name))
+        controller.setup()
+        val button = controller.get().findViewById<android.widget.TextView>(R.id.scopeButton)
+        button.performClick()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        org.junit.Assert.assertEquals("UNSCOPE", button.text.toString())
+        org.junit.Assert.assertEquals(1f, controller.get().findViewById<HudView>(R.id.hud).state.scope, 0.001f)
+        button.performClick()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        org.junit.Assert.assertEquals("SCOPE", button.text.toString())
+        org.junit.Assert.assertEquals(0f, controller.get().findViewById<HudView>(R.id.hud).state.scope, 0.001f)
         controller.pause().stop().destroy()
     }
 

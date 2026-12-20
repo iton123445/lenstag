@@ -3,6 +3,9 @@
     <item android:state_pressed="true">
         <shape android:shape="oval"><solid android:color="#CCFF5252" /><stroke android:width="3dp" android:color="#FFFFFFFF" /></shape>
     </item>
+    <item android:state_selected="true">
+        <shape android:shape="oval"><solid android:color="#AA40C4FF" /><stroke android:width="3dp" android:color="#FFFFFFFF" /></shape>
+    </item>
     <item>
         <shape android:shape="oval"><solid android:color="#66000000" /><stroke android:width="3dp" android:color="#CCFFFFFF" /></shape>
     </item>

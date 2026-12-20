@@ -12,9 +12,11 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Surface
 import android.view.View
+import android.widget.TextView
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
@@ -57,6 +59,10 @@ class GameActivity : ComponentActivity() {
         /** Ignore camera results older than this when deciding if a shot hit. */
         private const val DETECTION_MAX_AGE_MS = 400L
 
+        private const val SCOPE_MS = 220L
+        private const val RIFLE_ZOOM = 2.2f
+        private const val PISTOL_ZOOM = 1.5f
+
         private const val RED = 0xFFFF5252.toInt()
         private const val GREEN = 0xFF69F0AE.toInt()
         private const val GOLD = 0xFFFFD600.toInt()
@@ -91,6 +97,12 @@ class GameActivity : ComponentActivity() {
     private var detector: BodyDetector? = null
     private var preview: Preview? = null
     private var analysis: ImageAnalysis? = null
+    private var camera: Camera? = null
+
+    /** Aiming down the sights: the camera zooms in and the gun comes up to the eye. */
+    private var scoped = false
+    private var scopeChangedAt = 0L
+    private var zoomNow = 1f
     private lateinit var cameraExecutor: ExecutorService
 
     private fun now() = SystemClock.elapsedRealtime()
@@ -177,7 +189,8 @@ class GameActivity : ComponentActivity() {
                     .build()
                     .also { it.setAnalyzer(cameraExecutor, d) }
                 provider.unbindAll()
-                provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, p, a)
+                camera = provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, p, a)
+                zoomNow = 1f
                 preview = p
                 analysis = a
                 detector = d
@@ -216,13 +229,46 @@ class GameActivity : ComponentActivity() {
                 sfx.play(Sfx.Sound.RELOAD)
             }
         }
+        findViewById<View>(R.id.scopeButton).setOnClickListener { setScoped(!scoped) }
         findViewById<View>(R.id.swapButton).setOnClickListener {
+            setScoped(false)
             val next = Weapons.ALL[(Weapons.ALL.indexOf(weapon.weapon) + 1) % Weapons.ALL.size]
             weapon = weapons.getValue(next)
             hud.state.swapAt = now()
             sfx.play(Sfx.Sound.SWAP)
         }
         findViewById<View>(R.id.exitButton).setOnClickListener { finish() }
+    }
+
+    private fun setScoped(on: Boolean) {
+        val want = on && game.me.alive && hud.state.matchEnd == null
+        if (want == scoped) return
+        scoped = want
+        scopeChangedAt = now()
+        sfx.play(Sfx.Sound.SWAP, 0.6f, rate = if (want) 1.4f else 1.15f)
+        findViewById<TextView>(R.id.scopeButton).apply {
+            text = if (want) "UNSCOPE" else "SCOPE"
+            isSelected = want
+        }
+    }
+
+    /** 0 at the hip, 1 fully aimed down the sights, eased in between. */
+    private fun scopeProgress(now: Long): Float {
+        val k = ((now - scopeChangedAt) / SCOPE_MS.toFloat()).coerceIn(0f, 1f)
+        val eased = k * k * (3 - 2 * k)
+        return if (scoped) eased else 1f - eased
+    }
+
+    /** Zoom the real camera along with the gun, within what this phone's camera can do. */
+    private fun updateZoom(progress: Float) {
+        val cam = camera ?: return
+        val state = cam.cameraInfo.zoomState.value ?: return
+        val full = if (weapon.weapon == Weapons.RIFLE) RIFLE_ZOOM else PISTOL_ZOOM
+        val target = (1f + (full - 1f) * progress).coerceIn(state.minZoomRatio.coerceAtLeast(1f), state.maxZoomRatio)
+        if (kotlin.math.abs(target - zoomNow) > 0.02f) {
+            zoomNow = target
+            cam.cameraControl.setZoomRatio(target)
+        }
     }
 
     /** Volume buttons, and Bluetooth selfie remotes (which send volume-up), work as a trigger. */
@@ -364,6 +410,7 @@ class GameActivity : ComponentActivity() {
             }
             is GameEvent.Won -> {
                 triggerHeld = false
+                setScoped(false)
                 hud.state.matchEnd = HudView.MatchEnd(e.isMe, e.winner, now)
                 if (e.isMe) {
                     sfx.play(Sfx.Sound.VICTORY)
@@ -416,6 +463,7 @@ class GameActivity : ComponentActivity() {
                 weapons.values.forEach { it.refill() }
             }
             if (wasAlive && !game.me.alive) {
+                setScoped(false)
                 sfx.play(Sfx.Sound.DIED)
                 sfx.vibrate(500)
                 triggerHeld = false
@@ -455,6 +503,8 @@ class GameActivity : ComponentActivity() {
         s.mag = weapon.weapon.magSize
         s.reload = weapon.reloadProgress(now)
         s.rifle = weapon.weapon == Weapons.RIFLE
+        s.scope = scopeProgress(now)
+        updateZoom(s.scope)
         s.regenerating = game.isRegenerating(now)
         s.respawnSecs = game.respawnInMs(now)?.let { ((it + 999) / 1000).toInt() }
         s.deadBy = game.killedBy

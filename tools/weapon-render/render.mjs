@@ -36,15 +36,20 @@ await page.waitForFunction(() => window.ready === true);
 fs.mkdirSync(outDir, { recursive: true });
 const meta = {};
 for (const name of ['rifle', 'pistol']) {
-  // 16:9 design frame; the app anchors it to the bottom-right of the screen.
-  const r = await page.evaluate(([n]) => window.renderWeapon(n, 1920, 1080, null, 'image/webp', 0.9), [name]);
-  const buf = Buffer.from(r.data.split(',')[1], 'base64');
-  fs.writeFileSync(path.join(outDir, `${name}.webp`), buf);
-  meta[name] = { muzzle: r.muzzle.map((v) => Math.round(v * 10000) / 10000) };
-  console.log(`${name}: ${(buf.length / 1024).toFixed(0)} KB, muzzle at`, meta[name].muzzle);
-  if (previewDir) {
-    const p = await page.evaluate(([n]) => window.renderWeapon(n, 960, 540, 0x9fb4c8, 'image/png'), [name]);
-    fs.writeFileSync(path.join(previewDir, `${name}-preview.png`), Buffer.from(p.data.split(',')[1], 'base64'));
+  meta[name] = {};
+  // Two pictures per gun: held at the hip, and aimed down the sights (file name ending _ads).
+  for (const ads of [false, true]) {
+    const file = ads ? `${name}_ads` : name;
+    // 16:9 design frame; the app fits it to the screen height, centred.
+    const r = await page.evaluate(([n, a]) => window.renderWeapon(n, 1920, 1080, null, 'image/webp', 0.9, a), [name, ads]);
+    const buf = Buffer.from(r.data.split(',')[1], 'base64');
+    fs.writeFileSync(path.join(outDir, `${file}.webp`), buf);
+    meta[name][ads ? 'adsMuzzle' : 'muzzle'] = r.muzzle.map((v) => Math.round(v * 10000) / 10000);
+    console.log(`${file}: ${(buf.length / 1024).toFixed(0)} KB, muzzle at`, r.muzzle);
+    if (previewDir) {
+      const p = await page.evaluate(([n, a]) => window.renderWeapon(n, 960, 540, 0x9fb4c8, 'image/png', 0.9, a), [name, ads]);
+      fs.writeFileSync(path.join(previewDir, `${file}-preview.png`), Buffer.from(p.data.split(',')[1], 'base64'));
+    }
   }
 }
 fs.writeFileSync(path.join(outDir, 'weapons.json'), JSON.stringify(meta, null, 2) + '\n');

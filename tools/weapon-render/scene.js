@@ -14,7 +14,7 @@ const M = {
   gloveKnuckle: new THREE.MeshStandardMaterial({ color: 0x3d3833, metalness: 0.05, roughness: 0.9 }),
   sleeve: new THREE.MeshStandardMaterial({ color: 0x4a5536, metalness: 0.0, roughness: 0.95 }),
   cuff: new THREE.MeshStandardMaterial({ color: 0x262626, metalness: 0.0, roughness: 0.9 }),
-  glass: new THREE.MeshStandardMaterial({ color: 0x2a5f6e, metalness: 0.3, roughness: 0.05, transparent: true, opacity: 0.45 }),
+  glass: new THREE.MeshStandardMaterial({ color: 0x2a5f6e, metalness: 0.3, roughness: 0.05, transparent: true, opacity: 0.16 }),
   redDot: new THREE.MeshBasicMaterial({ color: 0xff2a2a }),
   tritium: new THREE.MeshBasicMaterial({ color: 0x8dff7a }),
   hole: new THREE.MeshBasicMaterial({ color: 0x050505 }),
@@ -139,7 +139,9 @@ function buildRifle() {
   g.add(limb([0.07, -0.22, 0.14], [0.24, -0.46, 0.5], 0.055, 0.08, M.sleeve, false));
   g.add(limb([0.055, -0.2, 0.11], [0.075, -0.23, 0.155], 0.05, 0.055, M.cuff, false));
 
-  return { group: g, muzzle: new THREE.Vector3(0, -0.004, -0.97), pose: { x: 0, y: -0.15, z: -0.22, yaw: 0, roll: 0, pitch: 0.06 } };
+  return { group: g, muzzle: new THREE.Vector3(0, -0.004, -0.97), pose: { x: 0, y: -0.15, z: -0.22, yaw: 0, roll: 0, pitch: 0.06 },
+    // Aiming down sights: the eye looks through the centre of the red-dot glass.
+    sight: new THREE.Vector3(0, 0.083, -0.21), eyeRelief: 0.2 };
 }
 
 // ---- pistol ------------------------------------------------------------------
@@ -184,10 +186,12 @@ function buildPistol() {
   g.add(limb([0.045, -0.17, 0.09], [0.065, -0.21, 0.14], 0.048, 0.053, M.cuff, false));
   g.add(limb([-0.06, -0.16, 0.08], [-0.085, -0.2, 0.13], 0.048, 0.053, M.cuff, false));
 
-  return { group: g, muzzle: new THREE.Vector3(0, 0.022, -0.19), pose: { x: 0, y: -0.1, z: -0.27, yaw: 0, roll: 0, pitch: 0.07 } };
+  return { group: g, muzzle: new THREE.Vector3(0, 0.022, -0.19), pose: { x: 0, y: -0.1, z: -0.27, yaw: 0, roll: 0, pitch: 0.07 },
+    // Aiming down sights: rear sight notch lined up with the front post.
+    sight: new THREE.Vector3(0, 0.0445, 0.001), eyeRelief: 0.25 };
 }
 
-export function renderWeapon(name, width, height, background) {
+export function renderWeapon(name, width, height, background, ads = false) {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -225,8 +229,13 @@ export function renderWeapon(name, width, height, background) {
   const holder = new THREE.Group();
   holder.add(w.group);
   w.group.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-  holder.position.set(w.pose.x, w.pose.y, w.pose.z);
-  holder.rotation.set(w.pose.pitch, w.pose.yaw, w.pose.roll);
+  if (ads) {
+    // Put the sight straight ahead on the camera's axis, so the dot sits on the crosshair.
+    holder.position.set(-w.sight.x, -w.sight.y, -w.eyeRelief - w.sight.z);
+  } else {
+    holder.position.set(w.pose.x, w.pose.y, w.pose.z);
+    holder.rotation.set(w.pose.pitch, w.pose.yaw, w.pose.roll);
+  }
   scene.add(holder);
   renderer.render(scene, camera);
 

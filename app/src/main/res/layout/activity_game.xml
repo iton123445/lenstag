@@ -46,6 +46,17 @@
         android:textSize="12sp" />
 
     <TextView
+        android:id="@+id/scopeButton"
+        style="@style/HudButton"
+        android:layout_width="72dp"
+        android:layout_height="72dp"
+        android:layout_gravity="bottom|end"
+        android:layout_marginEnd="44dp"
+        android:layout_marginBottom="156dp"
+        android:text="SCOPE"
+        android:textSize="12sp" />
+
+    <TextView
         android:id="@+id/fireButton"
         style="@style/HudButton"
         android:layout_width="120dp"
