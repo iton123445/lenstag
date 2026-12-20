@@ -92,6 +92,22 @@ class LaunchTest {
         controller.pause().stop().destroy()
     }
 
+    @Test fun playAgainButtonClearsTheEndScreen() {
+        val controller = Robolectric.buildActivity(GameActivity::class.java, gameIntent(Mode.PRACTICE, Weapons.PISTOL.name))
+        controller.setup()
+        val a = controller.get()
+        val hud = a.findViewById<HudView>(R.id.hud)
+        val button = a.findViewById<android.view.View>(R.id.playAgainButton)
+        hud.state.matchEnd = HudView.MatchEnd(true, "Tester", android.os.SystemClock.elapsedRealtime())
+        button.visibility = android.view.View.VISIBLE
+        button.performClick()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
+        org.junit.Assert.assertNull(hud.state.matchEnd)
+        org.junit.Assert.assertEquals(android.view.View.GONE, button.visibility)
+        org.junit.Assert.assertEquals("NEW MATCH", hud.state.banner?.title)
+        controller.pause().stop().destroy()
+    }
+
     @Test fun lobbyStarts() {
         Robolectric.buildActivity(MainActivity::class.java).setup().pause().stop().destroy()
     }

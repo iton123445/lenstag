@@ -7,6 +7,8 @@ sealed class GameEvent {
     data class Died(val victim: String, val killer: String, val victimIsMe: Boolean, val killerIsMe: Boolean) : GameEvent()
     data class Respawned(val name: String, val isMe: Boolean = false) : GameEvent()
     data class Won(val winner: String, val isMe: Boolean) : GameEvent()
+    /** A new match started: everyone back to 0 kills and full health. */
+    data class Rematch(val by: String, val isMe: Boolean) : GameEvent()
 }
 
 class Player(
@@ -20,7 +22,7 @@ class Player(
     var alive: Boolean = true
     var lastSeen: Long = 0
 
-    fun toHello() = Msg.Hello(id, name, outfit, hp, kills, deaths, alive)
+    fun toHello(round: Int = 0) = Msg.Hello(id, name, outfit, hp, kills, deaths, alive, round)
 }
 
 /**
@@ -52,6 +54,41 @@ class Game(myId: String, myName: String, myOutfit: Outfit) {
     private var regenCarry = 0f
     private val events = ArrayList<GameEvent>()
     private var winAnnounced = false
+
+    /** Match number; Play Again moves everyone to the next one. */
+    var round = 0
+        private set
+
+    /** My current state, to broadcast. */
+    fun hello() = me.toHello(round)
+
+    /** I pressed Play Again: reset here and return the message that resets everyone else. */
+    fun startRematch(now: Long): Msg {
+        newRound(round + 1, now)
+        events += GameEvent.Rematch(me.name, isMe = true)
+        return Msg.Rematch(me.id, round)
+    }
+
+    private fun newRound(r: Int, now: Long) {
+        round = r
+        me.hp = MAX_HP
+        me.alive = true
+        me.kills = 0
+        me.deaths = 0
+        respawnAt = -1
+        protectedUntil = now + SPAWN_PROTECT_MS
+        lastDamageAt = Long.MIN_VALUE / 2
+        regenCarry = 0f
+        killedBy = null
+        lastHitWasHeadshot = false
+        winAnnounced = false
+        for (p in others.values) {
+            p.kills = 0
+            p.deaths = 0
+            p.hp = MAX_HP
+            p.alive = true
+        }
+    }
 
     /** Events since the last call, oldest first. */
     fun takeEvents(): List<GameEvent> = events.toList().also { events.clear() }
@@ -91,6 +128,11 @@ class Game(myId: String, myName: String, myOutfit: Outfit) {
         when (msg) {
             is Msg.Hello -> {
                 if (msg.id == me.id) return emptyList()
+                // Someone already started the next match and I missed the message: catch up.
+                if (msg.round > round) {
+                    newRound(msg.round, now)
+                    events += GameEvent.Rematch(msg.name, isMe = false)
+                }
                 val p = others.getOrPut(msg.id) {
                     events += GameEvent.Joined(msg.name)
                     Player(msg.id, msg.name, msg.outfit).also { it.alive = msg.alive }
@@ -98,6 +140,9 @@ class Game(myId: String, myName: String, myOutfit: Outfit) {
                 if (!p.alive && msg.alive) events += GameEvent.Respawned(msg.name)
                 p.name = msg.name
                 p.outfit = msg.outfit
+                p.lastSeen = now
+                // A phone still showing the last match's results: keep it listed, ignore its old score.
+                if (msg.round < round) return emptyList()
                 p.hp = msg.hp
                 p.kills = msg.kills
                 p.deaths = msg.deaths
@@ -116,14 +161,20 @@ class Game(myId: String, myName: String, myOutfit: Outfit) {
                     respawnAt = now + RESPAWN_MS
                     killedBy = nameOf(msg.from)
                     events += GameEvent.Died(me.name, nameOf(msg.from), victimIsMe = true, killerIsMe = false)
-                    return listOf(Msg.Died(me.id, msg.from), me.toHello())
+                    return listOf(Msg.Died(me.id, msg.from, round), hello())
                 }
             }
             is Msg.Died -> {
                 if (msg.id == me.id) return emptyList() // my own death, already handled
+                if (msg.round != round) return emptyList() // from another match
                 if (msg.by == me.id) me.kills++
                 others[msg.id]?.let { it.alive = false; it.hp = 0 }
                 events += GameEvent.Died(nameOf(msg.id), nameOf(msg.by), victimIsMe = false, killerIsMe = msg.by == me.id)
+            }
+            is Msg.Rematch -> if (msg.round > round) {
+                newRound(msg.round, now)
+                events += GameEvent.Rematch(nameOf(msg.id), isMe = false)
+                return listOf(hello())
             }
             is Msg.Bye -> others.remove(msg.id)?.let { events += GameEvent.Left(it.name) }
         }

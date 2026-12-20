@@ -18,6 +18,8 @@ sealed class Msg {
         val kills: Int,
         val deaths: Int,
         val alive: Boolean,
+        /** Which match this is: goes up by one each time someone presses Play Again. */
+        val round: Int = 0,
     ) : Msg()
 
     /**
@@ -34,7 +36,10 @@ sealed class Msg {
     ) : Msg()
 
     /** Victim -> everyone: "I was eliminated by [by]". */
-    data class Died(val id: String, val by: String) : Msg()
+    data class Died(val id: String, val by: String, val round: Int = 0) : Msg()
+
+    /** "Let's play again": everyone resets to match number [round]. */
+    data class Rematch(val id: String, val round: Int) : Msg()
 
     /** "I'm leaving the match." */
     data class Bye(val id: String) : Msg()
@@ -49,13 +54,14 @@ sealed class Msg {
             val fields: List<String> = when (msg) {
                 is Hello -> listOf(
                     "hello", msg.id, msg.name, msg.outfit.encode(), msg.hp.toString(),
-                    msg.kills.toString(), msg.deaths.toString(), if (msg.alive) "1" else "0",
+                    msg.kills.toString(), msg.deaths.toString(), if (msg.alive) "1" else "0", msg.round.toString(),
                 )
                 is Hit -> listOf(
                     "hit", msg.from, msg.to, msg.damage.toString(), msg.weapon, msg.shot.toString(),
                     if (msg.headshot) "1" else "0",
                 )
-                is Died -> listOf("died", msg.id, msg.by)
+                is Died -> listOf("died", msg.id, msg.by, msg.round.toString())
+                is Rematch -> listOf("again", msg.id, msg.round.toString())
                 is Bye -> listOf("bye", msg.id)
             }
             val type = fields.first()
@@ -71,14 +77,16 @@ sealed class Msg {
                 val room = dec(p[2])
                 val f = p.drop(3).map(::dec)
                 val msg: Msg? = when (p[1]) {
-                    "hello" -> if (f.size == 7) {
+                    "hello" -> if (f.size == 7 || f.size == 8) {
                         Hello(
                             f[0], f[1], Outfit.decode(f[2]) ?: return null,
                             f[3].toInt(), f[4].toInt(), f[5].toInt(), f[6] == "1",
+                            f.getOrNull(7)?.toInt() ?: 0,
                         )
                     } else null
                     "hit" -> if (f.size == 6) Hit(f[0], f[1], f[2].toInt(), f[3], f[4].toInt(), f[5] == "1") else null
-                    "died" -> if (f.size == 2) Died(f[0], f[1]) else null
+                    "died" -> if (f.size == 2 || f.size == 3) Died(f[0], f[1], f.getOrNull(2)?.toInt() ?: 0) else null
+                    "again" -> if (f.size == 2) Rematch(f[0], f[1].toInt()) else null
                     "bye" -> if (f.size == 1) Bye(f[0]) else null
                     else -> null
                 }

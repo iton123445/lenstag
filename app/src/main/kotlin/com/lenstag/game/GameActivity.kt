@@ -240,6 +240,11 @@ class GameActivity : ComponentActivity() {
             sfx.play(Sfx.Sound.SWAP)
         }
         findViewById<View>(R.id.exitButton).setOnClickListener { finish() }
+        findViewById<View>(R.id.playAgainButton).setOnClickListener {
+            send(game.startRematch(now()))
+            send(game.hello())
+            handleEvents(now())
+        }
     }
 
     private fun setScoped(on: Boolean) {
@@ -411,7 +416,22 @@ class GameActivity : ComponentActivity() {
                 addFeed("${e.name} respawned", CYAN)
                 sfx.play(Sfx.Sound.BEEP, 0.35f, rate = 0.75f)
             }
+            is GameEvent.Rematch -> {
+                hud.state.matchEnd = null
+                findViewById<View>(R.id.playAgainButton).visibility = View.GONE
+                weapons.values.forEach { it.refill() }
+                practiceHits = 0
+                feed.clear()
+                hud.state.banner = HudView.Banner(
+                    "NEW MATCH",
+                    (if (e.isMe) "You started it" else "${e.by} started it") + " · first to ${Game.KILLS_TO_WIN} kills",
+                    GOLD, now,
+                )
+                sfx.play(Sfx.Sound.RESPAWN)
+                sfx.vibrate(120)
+            }
             is GameEvent.Won -> {
+                findViewById<View>(R.id.playAgainButton).visibility = View.VISIBLE
                 triggerHeld = false
                 setScoped(false)
                 hud.state.matchEnd = HudView.MatchEnd(e.isMe, e.winner, now)
@@ -459,7 +479,7 @@ class GameActivity : ComponentActivity() {
             if (now - lastHello >= HELLO_MS || hpChanged) {
                 lastHello = now
                 lastSentHp = game.me.hp
-                send(game.me.toHello())
+                send(game.hello())
             }
             if (triggerHeld && weapon.weapon.automatic) fire(held = true)
 

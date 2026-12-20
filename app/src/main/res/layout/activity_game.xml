@@ -15,6 +15,22 @@
         android:layout_height="match_parent" />
 
     <TextView
+        android:id="@+id/playAgainButton"
+        android:layout_width="wrap_content"
+        android:layout_height="52dp"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="18dp"
+        android:background="@drawable/play_again_button"
+        android:gravity="center"
+        android:paddingStart="36dp"
+        android:paddingEnd="36dp"
+        android:text="▶  PLAY AGAIN"
+        android:textColor="#FF1A1A1A"
+        android:textSize="18sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
+    <TextView
         android:id="@+id/exitButton"
         style="@style/HudButton"
         android:layout_width="48dp"

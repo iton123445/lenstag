@@ -22,8 +22,8 @@ class TwoPhoneTest {
             t += 33
             me.update(t); enemy.update(t)
             if (t % 1000 < 33) {
-                deliver(enemy, listOf(me.me.toHello()))
-                deliver(me, listOf(enemy.me.toHello()))
+                deliver(enemy, listOf(me.hello()))
+                deliver(me, listOf(enemy.hello()))
             }
         }
     }
@@ -68,5 +68,48 @@ class TwoPhoneTest {
     @Test fun rifleTakesOverASecondToKillWithBodyShots() {
         val shots = (Game.MAX_HP + Weapons.RIFLE.damage - 1) / Weapons.RIFLE.damage
         assertTrue((shots - 1) * Weapons.RIFLE.fireIntervalMs >= 1200, "rifle kills too fast")
+    }
+
+    private fun winMatch() {
+        run(2000)
+        repeat(Game.KILLS_TO_WIN) {
+            shoot(Game.MAX_HP)
+            run(Game.RESPAWN_MS + Game.SPAWN_PROTECT_MS + 1500)
+        }
+        assertEquals(Game.KILLS_TO_WIN, me.me.kills)
+        assertEquals("Me", me.winner()?.name)
+        assertEquals("Me", enemy.winner()?.name)
+        me.takeEvents(); enemy.takeEvents()
+    }
+
+    @Test fun playAgainResetsBothPhones() {
+        winMatch()
+        deliver(enemy, listOf(me.startRematch(t)))
+        for (g in listOf(me, enemy)) {
+            assertEquals(1, g.round)
+            assertEquals(null, g.winner())
+            assertTrue(g.allPlayers().all { it.kills == 0 && it.deaths == 0 && it.alive && it.hp == Game.MAX_HP })
+        }
+        assertEquals(listOf<GameEvent>(GameEvent.Rematch("Me", isMe = false)), enemy.takeEvents())
+        run(3000)
+        assertEquals(null, me.winner(), "old scores don't come back")
+        assertTrue(me.takeEvents().none { it is GameEvent.Won })
+    }
+
+    @Test fun aPhoneThatMissedTheRematchCatchesUpFromAHello() {
+        winMatch()
+        me.startRematch(t) // the Rematch message got lost on the way
+        assertEquals(0, enemy.round)
+        run(1100) // ...but my next hello carries the new round
+        assertEquals(1, enemy.round)
+        assertEquals(null, enemy.winner())
+        assertTrue(enemy.takeEvents().any { it is GameEvent.Rematch })
+    }
+
+    @Test fun killsFromTheOldMatchDontCount() {
+        winMatch()
+        me.startRematch(t)
+        me.receive(Msg.Died("en", "me", round = 0), t)
+        assertEquals(0, me.me.kills)
     }
 }

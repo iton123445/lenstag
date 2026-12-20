@@ -599,7 +599,7 @@ class HudView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
         // Final standings.
         var y = h * 0.36f + 74 * dp
         mid.textSize = 16 * dp
-        for ((i, r) in s.rows.sortedByDescending { it.kills }.take(5).withIndex()) {
+        for ((i, r) in s.rows.sortedByDescending { it.kills }.take(4).withIndex()) {
             val medal = when (i) { 0 -> "🥇"; 1 -> "🥈"; 2 -> "🥉"; else -> "  " }
             mid.color = if (r.isMe) Color.rgb(255, 214, 0) else Color.WHITE
             canvas.drawText("$medal ${r.name}   ${r.kills} kills · ${r.deaths} deaths", w / 2, y, mid)
@@ -607,7 +607,6 @@ class HudView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
         }
         mid.color = Color.WHITE
         mid.textSize = 18 * dp
-        canvas.drawText("Press ✕ to leave", w / 2, h - 24 * dp, mid)
         mid.alpha = 255
     }
 
