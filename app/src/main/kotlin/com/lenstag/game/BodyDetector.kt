@@ -27,6 +27,8 @@ data class Body(
     val torso: RectF?,
     /** Outfit fingerprint read from the torso, or null if the chest wasn't visible enough. */
     val outfit: Outfit?,
+    /** The head, for headshots, or null when the face points weren't visible. */
+    val head: RectF? = null,
 )
 
 data class Detection(val body: Body?, val imageAspect: Float, val at: Long)
@@ -93,7 +95,24 @@ class BodyDetector(private val onResult: (Detection) -> Unit) : ImageAnalysis.An
             )
         }
         val torsoNorm = torso?.let { RectF(it.left / w, it.top / h, it.right / w, it.bottom / h) }
-        return Body(box, torsoNorm, outfit)
+        val head = headRect(pose)?.let { RectF(it.left / w, it.top / h, it.right / w, it.bottom / h) }
+        return Body(box, torsoNorm, outfit, head)
+    }
+
+    /** A box around the head, from the face points (nose, eyes, ears), in pixels. */
+    private fun headRect(pose: Pose): RectF? {
+        val face = listOf(
+            PoseLandmark.NOSE, PoseLandmark.LEFT_EYE, PoseLandmark.RIGHT_EYE,
+            PoseLandmark.LEFT_EAR, PoseLandmark.RIGHT_EAR,
+            PoseLandmark.LEFT_MOUTH, PoseLandmark.RIGHT_MOUTH,
+        ).mapNotNull { t -> pose.getPoseLandmark(t)?.takeIf { it.inFrameLikelihood >= MIN_LIKELIHOOD } }
+        if (face.size < 3) return null
+        val cx = face.sumOf { it.position.x.toDouble() }.toFloat() / face.size
+        val cy = face.sumOf { it.position.y.toDouble() }.toFloat() / face.size
+        val spread = max(face.maxOf { it.position.x } - face.minOf { it.position.x }, 12f)
+        // The face points cover the middle of the face; a head is about twice as wide and a bit taller.
+        val half = spread * 0.9f
+        return RectF(cx - half, cy - half * 1.4f, cx + half, cy + half * 1.1f)
     }
 
     /** The chest/belly area between the shoulders and hips, in pixels. */

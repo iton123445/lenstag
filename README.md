@@ -31,8 +31,10 @@ A new build is made automatically every time the code changes. **Updating is bui
 - Everyone has **100 health**.
 - **Pistol:** 25 damage, 10 rounds, one shot per tap.
 - **Rifle:** 12 damage, 30 rounds, keeps firing while you hold the trigger.
-- At 0 health you're **tagged** and come back after **10 seconds**, with 3 seconds of spawn protection.
-- The first player to **10 tags** wins.
+- Aim at the **head** (it lights up yellow) for a **headshot**: double damage.
+- **Health regenerates:** after 5 seconds without being hit you heal 10 HP per second.
+- At 0 health **you die** and respawn after **10 seconds** with full health and ammo, plus 3 seconds of spawn protection.
+- The first player to **10 kills** wins.
 
 ## Tips for reliable hits
 
@@ -51,7 +53,7 @@ Only play with people who know they're in the game, in a private space such as a
 - `app/`: the Android app.
   - **Camera and body detection:** CameraX and ML Kit pose detection run on the phone, offline.
   - **Who was hit:** each player scans their own outfit, a color histogram of the upper and lower chest that includes black, grey and white. Phones share these scans. A shot compares the outfit under the crosshair with every scan, and only counts a hit when one player is clearly the closest.
-  - **Fairness:** each phone owns its own health. A shooter sends "I hit Blue"; the victim's phone applies the damage and announces when it's tagged. This needs no central server.
+  - **Fairness:** each phone owns its own health. A shooter sends "I hit Blue"; the victim's phone applies the damage and announces when it dies. This needs no central server.
   - **Connections:** UDP broadcast for LAN, Google Nearby Connections for Bluetooth, and a public MQTT broker for internet play.
 - `.github/workflows/build.yml`: GitHub Actions tests the code, builds the APK and publishes it to Releases on every push to `main`.
 

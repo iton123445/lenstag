@@ -6,7 +6,7 @@ import java.net.URLEncoder
 /**
  * Messages sent between phones. They travel the same way over Wi-Fi LAN,
  * Bluetooth (Nearby) and the internet, as one short text line:
- * `LT2;<type>;<room>;<fields...>` with every field URL-encoded.
+ * `LT3;<type>;<room>;<fields...>` with every field URL-encoded.
  */
 sealed class Msg {
     /** Sent every second: "I'm here, this is my state". */
@@ -24,7 +24,14 @@ sealed class Msg {
      * Shooter -> everyone: "I hit player [to]". The victim's phone applies the damage.
      * [shot] numbers each shot so a message delivered twice is only counted once.
      */
-    data class Hit(val from: String, val to: String, val damage: Int, val weapon: String, val shot: Int = 0) : Msg()
+    data class Hit(
+        val from: String,
+        val to: String,
+        val damage: Int,
+        val weapon: String,
+        val shot: Int = 0,
+        val headshot: Boolean = false,
+    ) : Msg()
 
     /** Victim -> everyone: "I was eliminated by [by]". */
     data class Died(val id: String, val by: String) : Msg()
@@ -33,7 +40,7 @@ sealed class Msg {
     data class Bye(val id: String) : Msg()
 
     companion object {
-        private const val PREFIX = "LT2"
+        private const val PREFIX = "LT3"
 
         private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
         private fun dec(s: String) = URLDecoder.decode(s, "UTF-8")
@@ -44,7 +51,10 @@ sealed class Msg {
                     "hello", msg.id, msg.name, msg.outfit.encode(), msg.hp.toString(),
                     msg.kills.toString(), msg.deaths.toString(), if (msg.alive) "1" else "0",
                 )
-                is Hit -> listOf("hit", msg.from, msg.to, msg.damage.toString(), msg.weapon, msg.shot.toString())
+                is Hit -> listOf(
+                    "hit", msg.from, msg.to, msg.damage.toString(), msg.weapon, msg.shot.toString(),
+                    if (msg.headshot) "1" else "0",
+                )
                 is Died -> listOf("died", msg.id, msg.by)
                 is Bye -> listOf("bye", msg.id)
             }
@@ -67,7 +77,7 @@ sealed class Msg {
                             f[3].toInt(), f[4].toInt(), f[5].toInt(), f[6] == "1",
                         )
                     } else null
-                    "hit" -> if (f.size == 5) Hit(f[0], f[1], f[2].toInt(), f[3], f[4].toInt()) else null
+                    "hit" -> if (f.size == 6) Hit(f[0], f[1], f[2].toInt(), f[3], f[4].toInt(), f[5] == "1") else null
                     "died" -> if (f.size == 2) Died(f[0], f[1]) else null
                     "bye" -> if (f.size == 1) Bye(f[0]) else null
                     else -> null

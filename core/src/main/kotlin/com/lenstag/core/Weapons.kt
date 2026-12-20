@@ -15,7 +15,13 @@ object Weapons {
     val RIFLE = Weapon("Rifle", damage = 12, magSize = 30, fireIntervalMs = 110, reloadMs = 2500, automatic = true)
     val ALL = listOf(PISTOL, RIFLE)
 
+    /** Shots to the head do this many times the normal damage. */
+    const val HEADSHOT_MULTIPLIER = 2
+
     fun byName(name: String): Weapon = ALL.firstOrNull { it.name == name } ?: PISTOL
+
+    fun damageFor(weapon: Weapon, headshot: Boolean) =
+        if (headshot) weapon.damage * HEADSHOT_MULTIPLIER else weapon.damage
 }
 
 /** Ammo, fire-rate and reload bookkeeping for the weapon in your hand. */
@@ -48,6 +54,12 @@ class WeaponState(val weapon: Weapon) {
         lastShotAt = now
         ammo--
         return true
+    }
+
+    /** Full magazine at once (used when respawning). */
+    fun refill() {
+        ammo = weapon.magSize
+        reloadDoneAt = -1
     }
 
     fun startReload(now: Long) {

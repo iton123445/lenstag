@@ -28,12 +28,23 @@ class Game(myId: String, myName: String, myOutfit: Outfit) {
         const val SPAWN_PROTECT_MS = 3_000L
         const val PEER_TIMEOUT_MS = 8_000L
         const val KILLS_TO_WIN = 10
+        /** Health starts coming back after this long without being hit... */
+        const val REGEN_DELAY_MS = 5_000L
+        /** ...at this many points per second. */
+        const val REGEN_PER_SECOND = 10
     }
 
     val me = Player(myId, myName, myOutfit)
     private val others = LinkedHashMap<String, Player>()
     private var respawnAt = -1L
     private var protectedUntil = 0L
+    private var lastDamageAt = Long.MIN_VALUE / 2
+    private var lastUpdate = Long.MIN_VALUE / 2
+    private var regenCarry = 0f
+
+    /** True when the last hit I took was to the head. */
+    var lastHitWasHeadshot = false
+        private set
 
     /** Name of whoever last eliminated me, for the "you were tagged" screen. */
     var killedBy: String? = null
@@ -51,6 +62,7 @@ class Game(myId: String, myName: String, myOutfit: Outfit) {
     fun winner(): Player? = allPlayers().firstOrNull { it.kills >= KILLS_TO_WIN }
     fun respawnInMs(now: Long): Long? = if (me.alive) null else (respawnAt - now).coerceAtLeast(0)
     fun isProtected(now: Long) = me.alive && now < protectedUntil
+    fun isRegenerating(now: Long) = me.alive && me.hp < MAX_HP && now - lastDamageAt >= REGEN_DELAY_MS
 
     /** Handle an incoming message. Returns messages this phone must broadcast in reply. */
     fun receive(msg: Msg, now: Long): List<Msg> {
@@ -69,6 +81,9 @@ class Game(myId: String, myName: String, myOutfit: Outfit) {
             is Msg.Hit -> {
                 if (msg.to != me.id || !me.alive || now < protectedUntil) return emptyList()
                 me.hp = (me.hp - msg.damage).coerceAtLeast(0)
+                lastDamageAt = now
+                regenCarry = 0f
+                lastHitWasHeadshot = msg.headshot
                 if (me.hp == 0) {
                     me.alive = false
                     me.deaths++
@@ -88,6 +103,19 @@ class Game(myId: String, myName: String, myOutfit: Outfit) {
 
     /** Call regularly (e.g. every frame). Handles respawn and players who went silent. */
     fun update(now: Long) {
+        // Regeneration: count only the time since the delay ran out.
+        if (isRegenerating(now)) {
+            val from = maxOf(lastUpdate, lastDamageAt + REGEN_DELAY_MS)
+            regenCarry += (now - from).coerceAtLeast(0) * REGEN_PER_SECOND / 1000f
+            val whole = regenCarry.toInt()
+            if (whole > 0) {
+                me.hp = (me.hp + whole).coerceAtMost(MAX_HP)
+                regenCarry -= whole
+            }
+        } else {
+            regenCarry = 0f
+        }
+        lastUpdate = now
         if (!me.alive && respawnAt in 0..now) {
             me.alive = true
             me.hp = MAX_HP

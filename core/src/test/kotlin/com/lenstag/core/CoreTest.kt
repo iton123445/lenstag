@@ -37,6 +37,15 @@ class WeaponStateTest {
         assertTrue(w.tryFire(1000 + Weapons.RIFLE.fireIntervalMs))
     }
 
+    @Test fun refillGivesFullMagazineAndStopsReload() {
+        val w = WeaponState(Weapons.PISTOL)
+        w.tryFire(0)
+        w.startReload(10)
+        w.refill()
+        assertEquals(Weapons.PISTOL.magSize, w.ammo)
+        assertFalse(w.isReloading(20))
+    }
+
     @Test fun manualReloadOnlyWhenNotFull() {
         val w = WeaponState(Weapons.RIFLE)
         w.startReload(0)
@@ -146,9 +155,9 @@ class MsgTest {
 
     @Test fun garbageIsRejected() {
         assertNull(Msg.decode("hello world"))
-        assertNull(Msg.decode("LT2;zz;room;x"))
-        assertNull(Msg.decode("LT2;hit;room;a;b;notanumber;Rifle;1"))
-        assertNull(Msg.decode("LT2;hit;room;a;b;10;Rifle"))
+        assertNull(Msg.decode("LT3;zz;room;x"))
+        assertNull(Msg.decode("LT3;hit;room;a;b;notanumber;Rifle;1;0"))
+        assertNull(Msg.decode("LT3;hit;room;a;b;10;Rifle"))
     }
 }
 

@@ -40,6 +40,7 @@ import com.lenstag.game.net.Transports
 import java.util.UUID
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import kotlin.random.Random
 
 class GameActivity : ComponentActivity() {
     companion object {
@@ -74,6 +75,9 @@ class GameActivity : ComponentActivity() {
     private var lastHello = 0L
     private var wasAlive = true
     private val feed = ArrayDeque<Pair<String, Long>>()
+    private val popups = ArrayDeque<HudView.Popup>()
+    private var lastHeartbeat = 0L
+    private var lastCountdownSec = -1
 
     @Volatile private var detection: Detection? = null
     private var detector: BodyDetector? = null
@@ -199,7 +203,7 @@ class GameActivity : ComponentActivity() {
             true
         }
         findViewById<View>(R.id.reloadButton).setOnClickListener {
-            if (!weapon.isReloading(now()) && weapon.ammo < weapon.weapon.magSize) {
+            if (game.me.alive && !weapon.isReloading(now()) && weapon.ammo < weapon.weapon.magSize) {
                 weapon.startReload(now())
                 sfx.play(Sfx.Sound.RELOAD)
             }
@@ -207,8 +211,8 @@ class GameActivity : ComponentActivity() {
         findViewById<View>(R.id.swapButton).setOnClickListener {
             val next = Weapons.ALL[(Weapons.ALL.indexOf(weapon.weapon) + 1) % Weapons.ALL.size]
             weapon = weapons.getValue(next)
-            sfx.play(Sfx.Sound.RELOAD, 0.5f)
-            addFeed("Switched to ${next.name}")
+            hud.state.swapAt = now()
+            sfx.play(Sfx.Sound.SWAP)
         }
         findViewById<View>(R.id.exitButton).setOnClickListener { finish() }
     }
@@ -246,6 +250,7 @@ class GameActivity : ComponentActivity() {
     }
 
     private fun onTarget(aim: Aim) = aim.body?.box?.contains(0.5f, 0.5f) == true
+    private fun onHead(aim: Aim) = aim.body?.head?.contains(0.5f, 0.5f) == true
 
     /** [held] is true when an automatic weapon keeps firing from a held trigger. */
     private fun fire(held: Boolean = false) {
@@ -260,8 +265,10 @@ class GameActivity : ComponentActivity() {
             }
             return
         }
-        sfx.play(if (weapon.weapon == Weapons.RIFLE) Sfx.Sound.RIFLE else Sfx.Sound.PISTOL)
-        sfx.vibrate(if (weapon.weapon == Weapons.RIFLE) 25 else 45)
+        // A slightly different pitch each shot sounds less robotic.
+        val pitch = 0.94f + Random.nextFloat() * 0.12f
+        sfx.play(if (weapon.weapon == Weapons.RIFLE) Sfx.Sound.RIFLE else Sfx.Sound.PISTOL, rate = pitch)
+        sfx.vibrate(if (weapon.weapon == Weapons.RIFLE) 30 else 55)
         hud.state.muzzleAt = now
         if (weapon.ammo == 0) {
             weapon.startReload(now)
@@ -270,16 +277,27 @@ class GameActivity : ComponentActivity() {
 
         val aim = currentAim(now)
         if (!onTarget(aim)) return
-        if (mode == Mode.PRACTICE) {
-            practiceHits++
-            hud.state.hitMarkerAt = now
-            sfx.play(Sfx.Sound.HIT)
-            return
+        val target = aim.player
+        if (mode != Mode.PRACTICE && target == null) return
+        val headshot = onHead(aim)
+        val damage = Weapons.damageFor(weapon.weapon, headshot)
+        if (mode == Mode.PRACTICE) practiceHits++
+        showHit(now, damage, headshot)
+        if (target != null) {
+            send(Msg.Hit(game.me.id, target.id, damage, weapon.weapon.name, ++shotCounter, headshot))
         }
-        val targetId = aim.player?.id ?: return
+    }
+
+    private fun showHit(now: Long, damage: Int, headshot: Boolean) {
         hud.state.hitMarkerAt = now
-        sfx.play(Sfx.Sound.HIT, 0.8f)
-        send(Msg.Hit(game.me.id, targetId, weapon.weapon.damage, weapon.weapon.name, ++shotCounter))
+        if (headshot) {
+            hud.state.headMarkerAt = now
+            sfx.play(Sfx.Sound.HEADSHOT)
+            addPopup("HEADSHOT -$damage", 0xFFFFD600.toInt())
+        } else {
+            sfx.play(Sfx.Sound.HITMARK)
+            addPopup("-$damage", 0xFFFFFFFF.toInt())
+        }
     }
 
     // ---- networking --------------------------------------------------------
@@ -300,17 +318,18 @@ class GameActivity : ComponentActivity() {
         val killsBefore = game.me.kills
         val replies = game.receive(msg, now)
 
-        if (game.me.hp < hpBefore) {
+        if (game.me.hp < hpBefore && game.me.alive) {
             hud.state.hurtAt = now
             sfx.play(Sfx.Sound.HURT)
-            sfx.vibrate(120)
+            sfx.vibrate(if (game.lastHitWasHeadshot) 220 else 130)
+            if (game.lastHitWasHeadshot) addFeed("Headshot from ${game.nameOf((msg as Msg.Hit).from)}!")
         }
         if (game.me.kills > killsBefore && msg is Msg.Died) {
             sfx.play(Sfx.Sound.KILL)
             sfx.vibrate(60)
-            addFeed("You tagged ${game.nameOf(msg.id)}!")
+            addFeed("You killed ${game.nameOf(msg.id)}!")
         } else if (msg is Msg.Died && msg.id != game.me.id) {
-            addFeed("${game.nameOf(msg.by)} tagged ${game.nameOf(msg.id)}")
+            addFeed("${game.nameOf(msg.by)} killed ${game.nameOf(msg.id)}")
         }
         if (msg is Msg.Bye) addFeed("A player left")
         for (r in replies) send(r)
@@ -318,6 +337,11 @@ class GameActivity : ComponentActivity() {
 
     /** Main color of an outfit, for dots and labels on screen. */
     private fun swatch(o: Outfit) = o.swatches().firstOrNull() ?: 0xFFBDBDBD.toInt()
+
+    private fun addPopup(text: String, color: Int) {
+        popups.addFirst(HudView.Popup(text, color, now()))
+        while (popups.size > 4) popups.removeLast()
+    }
 
     private fun addFeed(line: String) {
         feed.addFirst(line to now())
@@ -336,16 +360,38 @@ class GameActivity : ComponentActivity() {
             }
             if (triggerHeld && weapon.weapon.automatic) fire(held = true)
 
-            if (!wasAlive && game.me.alive) addFeed("Back in the game!")
+            if (!wasAlive && game.me.alive) {
+                sfx.play(Sfx.Sound.RESPAWN)
+                addFeed("You're back!")
+                // Respawn with full magazines.
+                weapons.values.forEach { it.refill() }
+            }
             if (wasAlive && !game.me.alive) {
-                sfx.play(Sfx.Sound.TAGGED)
-                sfx.vibrate(400)
+                sfx.play(Sfx.Sound.DIED)
+                sfx.vibrate(500)
                 triggerHeld = false
+                lastCountdownSec = -1
             }
             wasAlive = game.me.alive
+            playWarnings(now)
 
             updateHud(now)
             main.postDelayed(this, FRAME_MS)
+        }
+    }
+
+    /** Heartbeat when health is low, beeps in the last seconds before respawning. */
+    private fun playWarnings(now: Long) {
+        val me = game.me
+        if (me.alive && me.hp in 1..29 && now - lastHeartbeat > 1100) {
+            lastHeartbeat = now
+            sfx.play(Sfx.Sound.HEARTBEAT, 0.8f)
+        }
+        val left = game.respawnInMs(now) ?: return
+        val secs = ((left + 999) / 1000).toInt()
+        if (secs != lastCountdownSec) {
+            lastCountdownSec = secs
+            if (secs in 1..3) sfx.play(Sfx.Sound.BEEP, 0.7f)
         }
     }
 
@@ -359,6 +405,13 @@ class GameActivity : ComponentActivity() {
         s.ammo = weapon.ammo
         s.mag = weapon.weapon.magSize
         s.reload = weapon.reloadProgress(now)
+        s.rifle = weapon.weapon == Weapons.RIFLE
+        s.regenerating = game.isRegenerating(now)
+        s.respawnSecs = game.respawnInMs(now)?.let { ((it + 999) / 1000).toInt() }
+        s.deadBy = game.killedBy
+        s.deadHeadshot = game.lastHitWasHeadshot
+        while (popups.isNotEmpty() && now - popups.last().at > 900) popups.removeLast()
+        s.popups = popups.toList()
 
         val players = game.others().size + 1
         s.status = if (mode == Mode.PRACTICE) {
@@ -375,6 +428,7 @@ class GameActivity : ComponentActivity() {
         s.detection = d
         s.detectionFresh = d != null && now - d.at <= DETECTION_MAX_AGE_MS
         s.onTarget = onTarget(aim) && (aim.player != null || mode == Mode.PRACTICE)
+        s.onHead = s.onTarget && onHead(aim)
         s.targetColor = aim.player?.let { swatch(it.outfit) }
         val seen = aim.body?.outfit
         s.targetLabel = when {
@@ -393,13 +447,9 @@ class GameActivity : ComponentActivity() {
         when {
             winner != null -> {
                 s.centerTitle = if (winner.id == me.id) "YOU WIN!" else "${winner.name.uppercase()} WINS"
-                s.centerSub = "First to ${Game.KILLS_TO_WIN} tags · press ✕ to leave"
+                s.centerSub = "First to ${Game.KILLS_TO_WIN} kills · press ✕ to leave"
             }
-            !me.alive -> {
-                val secs = ((game.respawnInMs(now) ?: 0) + 999) / 1000
-                s.centerTitle = "TAGGED"
-                s.centerSub = "by ${game.killedBy ?: "?"} · back in ${secs}s"
-            }
+            !me.alive -> { s.centerTitle = null; s.centerSub = null } // the death screen shows it
             game.isProtected(now) -> {
                 s.centerTitle = null
                 s.centerSub = "Spawn protection"
