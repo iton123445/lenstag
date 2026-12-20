@@ -22,6 +22,15 @@ import kotlin.random.Random
  * files to license), written once as a WAV file and played through SoundPool.
  */
 class Sfx(context: Context) {
+    companion object {
+        /**
+         * Samples per second. A constant on purpose: a normal property declared
+         * below the init block would still be 0 while init builds the sounds,
+         * which made every sound empty (silent, then a crash).
+         */
+        private const val rate = 44_100
+    }
+
     enum class Sound {
         /** Your pistol / rifle firing. */
         PISTOL, RIFLE,
@@ -56,7 +65,7 @@ class Sfx(context: Context) {
     init {
         val dir = File(context.cacheDir, "sfx").apply { mkdirs() }
         for (s in Sound.entries) {
-            val f = File(dir, "${s.name.lowercase()}_v3.wav")
+            val f = File(dir, "${s.name.lowercase()}_v4.wav")
             if (!f.exists()) writeWav(f, normalize(synth(s)))
             ids[s] = pool.load(f.path, 1)
         }
@@ -79,8 +88,6 @@ class Sfx(context: Context) {
     fun release() = pool.release()
 
     // ---- synthesis ----------------------------------------------------------
-
-    private val rate = 44_100
 
     private fun synth(s: Sound): FloatArray = when (s) {
         Sound.PISTOL -> gunshot(crackMs = 4f, bodyDecay = 22f, thumpHz = 95f, tail = 0.35f, lengthSec = 0.45f)

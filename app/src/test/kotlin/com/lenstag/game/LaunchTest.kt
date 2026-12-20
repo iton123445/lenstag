@@ -1,0 +1,59 @@
+package com.lenstag.game
+
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.test.core.app.ApplicationProvider
+import com.lenstag.core.Weapons
+import com.lenstag.game.net.Mode
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import android.os.Looper
+import java.time.Duration
+
+/** Opens the game screen the way the START button does, and runs its loop for a while. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w800dp-h400dp-land")
+class LaunchTest {
+    private fun gameIntent(mode: Mode, weapon: String) =
+        Intent(ApplicationProvider.getApplicationContext(), GameActivity::class.java)
+            .putExtra(GameActivity.EXTRA_NAME, "Tester")
+            .putExtra(GameActivity.EXTRA_WEAPON, weapon)
+            .putExtra(GameActivity.EXTRA_MODE, mode.name)
+            .putExtra(GameActivity.EXTRA_ROOM, "TEST1")
+
+    private fun runGame(mode: Mode, weapon: String) {
+        val controller = Robolectric.buildActivity(GameActivity::class.java, gameIntent(mode, weapon))
+        controller.setup()
+        // Let the game loop run ~2 seconds of frames.
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        // Draw the overlay once, as the screen would.
+        val hud = controller.get().findViewById<HudView>(R.id.hud)
+        hud.layout(0, 0, 1600, 800)
+        hud.draw(Canvas(Bitmap.createBitmap(1600, 800, Bitmap.Config.ARGB_8888)))
+        controller.pause().stop().destroy()
+    }
+
+    @Test fun practiceWithPistolStarts() = runGame(Mode.PRACTICE, Weapons.PISTOL.name)
+
+    @Test fun practiceWithRifleStarts() = runGame(Mode.PRACTICE, Weapons.RIFLE.name)
+
+    @Test fun lobbyStarts() {
+        Robolectric.buildActivity(MainActivity::class.java).setup().pause().stop().destroy()
+    }
+
+    @Test fun soundsAreBuiltAndNotSilent() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        Sfx(context).release()
+        val files = java.io.File(context.cacheDir, "sfx").listFiles().orEmpty()
+        org.junit.Assert.assertEquals(Sfx.Sound.entries.size, files.size)
+        for (f in files) {
+            // 44-byte header + audio: every sound should hold at least ~20 ms of samples.
+            org.junit.Assert.assertTrue("${f.name} is empty (${f.length()} bytes)", f.length() > 44 + 1700)
+        }
+    }
+}

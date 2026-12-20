@@ -25,6 +25,11 @@ jobs:
       - name: Test game rules
         run: ./gradlew :core:test --no-daemon
 
+      # Opens the lobby and the game screen on a simulated phone, so a build
+      # that would crash on start never gets published.
+      - name: Test app screens start
+        run: ./gradlew :app:testReleaseUnitTest --no-daemon
+
       - name: Build APK
         run: ./gradlew :app:assembleRelease --no-daemon
 
