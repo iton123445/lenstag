@@ -82,21 +82,58 @@
             android:id="@+id/weaponGroup"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="horizontal">
-            <RadioButton android:id="@+id/weaponPistol" style="@style/Choice" android:text="Pistol" />
-            <RadioButton android:id="@+id/weaponRifle" style="@style/Choice" android:text="Rifle" />
+            android:orientation="vertical">
+            <RadioButton android:id="@+id/weaponPistol" style="@style/Choice" android:text="Pistol · 25 damage, quick" />
+            <RadioButton android:id="@+id/weaponRifle" style="@style/Choice" android:text="Rifle · 10 damage, automatic" />
+            <RadioButton android:id="@+id/weaponShotgun" style="@style/Choice" android:text="Shotgun · up to 50 damage up close" />
+            <RadioButton android:id="@+id/weaponSniper" style="@style/Choice" android:text="Sniper · 80 damage when scoped" />
         </RadioGroup>
 
-        <TextView style="@style/Label" android:text="Team (pick the same team as your friends)" />
+        <TextView style="@style/Label" android:text="Team (Solo = everyone for themselves; or pick Red or Blue with friends)" />
         <RadioGroup
             android:id="@+id/teamGroup"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal">
-            <RadioButton android:id="@+id/teamNone" style="@style/Choice" android:text="Free-for-all" />
-            <RadioButton android:id="@+id/teamRed" style="@style/Choice" android:text="Red team" android:textColor="#FFFF5252" />
-            <RadioButton android:id="@+id/teamBlue" style="@style/Choice" android:text="Blue team" android:textColor="#FF448AFF" />
+            <RadioButton android:id="@+id/teamNone" style="@style/ChoiceEven" android:text="Solo" />
+            <RadioButton android:id="@+id/teamRed" style="@style/ChoiceEven" android:text="Red" android:textColor="#FFFF5252" />
+            <RadioButton android:id="@+id/teamBlue" style="@style/ChoiceEven" android:text="Blue" android:textColor="#FF448AFF" />
         </RadioGroup>
+
+        <TextView style="@style/Label" android:text="Match rules (the room uses the rules of whoever joined first)" />
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+            <TextView style="@style/RuleName" android:text="Kills to win" />
+            <RadioGroup android:id="@+id/killsGroup" style="@style/RuleGroup">
+                <RadioButton android:id="@+id/kills5" style="@style/ChoiceEven" android:text="5" />
+                <RadioButton android:id="@+id/kills10" style="@style/ChoiceEven" android:text="10" />
+                <RadioButton android:id="@+id/kills20" style="@style/ChoiceEven" android:text="20" />
+            </RadioGroup>
+        </LinearLayout>
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+            <TextView style="@style/RuleName" android:text="Respawn" />
+            <RadioGroup android:id="@+id/respawnGroup" style="@style/RuleGroup">
+                <RadioButton android:id="@+id/respawn5" style="@style/ChoiceEven" android:text="5s" />
+                <RadioButton android:id="@+id/respawn10" style="@style/ChoiceEven" android:text="10s" />
+                <RadioButton android:id="@+id/respawn15" style="@style/ChoiceEven" android:text="15s" />
+            </RadioGroup>
+        </LinearLayout>
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+            <TextView style="@style/RuleName" android:text="Health" />
+            <RadioGroup android:id="@+id/hpGroup" style="@style/RuleGroup">
+                <RadioButton android:id="@+id/hp100" style="@style/ChoiceEven" android:text="100" />
+                <RadioButton android:id="@+id/hp150" style="@style/ChoiceEven" android:text="150" />
+                <RadioButton android:id="@+id/hp200" style="@style/ChoiceEven" android:text="200" />
+            </RadioGroup>
+        </LinearLayout>
 
         <TextView style="@style/Label" android:text="How to connect" />
         <RadioGroup
@@ -138,7 +175,7 @@
             android:lineSpacingExtra="4dp"
             android:textColor="#99FFFFFF"
             android:textSize="13sp"
-            android:text="How to play\n• Every player scans their own outfit. Any clothes work, but players should look different from each other.\n• Aim the crosshair at another player's body and press FIRE. Volume buttons and Bluetooth camera remotes also fire.\n• 100 health, healing back after 5 seconds out of fire. Pistol does 25 damage, rifle does 10 but fires fast. Headshots do double.\n• When you die you respawn after 10 seconds. Free-for-all: first to 10 kills wins. Teams: Red vs Blue, teammates can't hurt each other, first team to 15 kills wins.\n• Only play with people who know they're in the game, in a safe private space." />
+            android:text="How to play\n• Every player scans their own outfit. Any clothes work, but players should look different from each other.\n• Aim the crosshair at another player's body and press FIRE. Volume buttons and Bluetooth camera remotes also fire.\n• 100 health, healing back after 5 seconds out of fire. Pistol 25 damage. Rifle 10, fires fast. Shotgun up to 50 up close, weak far away. Sniper 80 when scoped (half without). Headshots do double. 3 kills in a row: +25% damage for 10 seconds.\n• When you die you respawn after 10 seconds. Free-for-all: first to the kill target wins (10 by default). Teams: Red vs Blue, teammates can't hurt each other, and a team needs half as many kills again (15 by default).\n• A red arrow round the crosshair shows which way a hit came from.\n• Only play with people who know they're in the game, in a safe private space." />
 
         <TextView
             android:id="@+id/versionLabel"

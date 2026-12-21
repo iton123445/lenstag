@@ -33,13 +33,19 @@ A new build is made automatically every time the code changes. **Updating is bui
 **Controls:** the **FIRE** button, the phone's **volume buttons**, or a cheap **Bluetooth selfie remote** all pull the trigger. **RELOAD** reloads and **SWAP** switches between pistol and rifle.
 
 **Rules:**
-- Everyone has **100 health**.
+- Everyone has **100 health** by default.
 - **Pistol:** 25 damage, 10 rounds, one shot per tap.
 - **Rifle:** 10 damage, 30 rounds, about 6 shots a second, keeps firing while you hold the trigger.
+- **Shotgun:** up to 50 damage when the target fills your screen, down to 15 from far away. 6 shells.
+- **Sniper:** 80 damage when scoped (half without), so a scoped headshot is an instant kill. 5 rounds, slow to fire.
+- **SCOPE** zooms the camera and aims down the sights; the sniper shows a full scope view.
+- **Kill streaks:** Double Kill, Triple Kill, Rampage, Unstoppable, Legendary. From 3 kills in a row you're **ON FIRE**: +25% damage for 10 seconds.
+- **Hit direction:** a red arrow round the crosshair points to where the shot came from (uses the phone's compass).
 - Aim at the **head** (it lights up yellow) for a **headshot**: double damage.
 - **Health regenerates:** after 5 seconds without being hit you heal 10 HP per second.
 - At 0 health **you die** and respawn after **10 seconds** with full health and ammo, plus 3 seconds of spawn protection.
-- **Teams (Red vs Blue):** pick a team in the lobby. Teammates show as TEAMMATE with a green crosshair and can't hurt each other. Every kill adds to your team's score at the top of the screen, and the first team to **15 kills** wins. Pick Free-for-all to play every player for themselves.
+- **Match rules** in the lobby: kills to win (5, 10 or 20), respawn time (5, 10 or 15 s) and health (100, 150 or 200). The room plays by the rules of whoever opened it first; everyone sees them when they join.
+- **Teams (Red vs Blue):** pick a team in the lobby. Teammates show as TEAMMATE with a green crosshair and can't hurt each other. Every kill adds to your team's score at the top of the screen, and the a team needs half as many kills again as a single player (**15** with the default 10). Pick Free-for-all to play every player for themselves.
 - In free-for-all, the first player to **10 kills** wins: the winner gets a **VICTORY** screen with confetti and a fanfare, everyone else sees who won. Anyone can tap **PLAY AGAIN** to start a new match for the whole room: scores go back to 0 and everyone gets full health.
 - A kill feed at the top shows who eliminated whom, who respawned, joined or left. Your own kills pop up as **ENEMY DOWN**.
 

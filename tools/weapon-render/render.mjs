@@ -35,10 +35,10 @@ await page.waitForFunction(() => window.ready === true);
 
 fs.mkdirSync(outDir, { recursive: true });
 const meta = {};
-for (const name of ['rifle', 'pistol']) {
+for (const name of ['rifle', 'pistol', 'shotgun', 'sniper']) {
   meta[name] = {};
   // Two pictures per gun: held at the hip, and aimed down the sights (file name ending _ads).
-  for (const ads of [false, true]) {
+  for (const ads of name === 'sniper' ? [false] : [false, true]) { // the app draws the sniper's scope view itself
     const file = ads ? `${name}_ads` : name;
     // 16:9 design frame; the app fits it to the screen height, centred.
     const r = await page.evaluate(([n, a]) => window.renderWeapon(n, 1920, 1080, null, 'image/webp', 0.9, a), [name, ads]);

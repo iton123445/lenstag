@@ -2,6 +2,10 @@ package com.lenstag.game
 
 import android.annotation.SuppressLint
 import android.hardware.display.DisplayManager
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -32,6 +36,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.lenstag.core.Deduper
 import com.lenstag.core.Game
 import com.lenstag.core.GameEvent
+import com.lenstag.core.MatchSettings
 import com.lenstag.core.Msg
 import com.lenstag.core.Player
 import com.lenstag.core.Team
@@ -54,6 +59,7 @@ class GameActivity : ComponentActivity() {
         const val EXTRA_MODE = "mode"
         const val EXTRA_ROOM = "room"
         const val EXTRA_TEAM = "team"
+        const val EXTRA_SETTINGS = "settings"
 
         val TEAM_COLORS = mapOf(Team.RED to 0xFFFF5252.toInt(), Team.BLUE to 0xFF448AFF.toInt())
 
@@ -65,12 +71,11 @@ class GameActivity : ComponentActivity() {
 
         private const val SCOPE_MS = 220L
         private const val HP_SYNC_MS = 250L
-        private const val RIFLE_ZOOM = 2.2f
-        private const val PISTOL_ZOOM = 1.5f
 
         private const val RED = 0xFFFF5252.toInt()
         private const val GREEN = 0xFF69F0AE.toInt()
         private const val GOLD = 0xFFFFD600.toInt()
+        private const val ORANGE = 0xFFFF9100.toInt()
         private const val CYAN = 0xFF40C4FF.toInt()
         private const val GREY = 0xFFB0BEC5.toInt()
         private const val WHITE = 0xFFFFFFFF.toInt()
@@ -139,7 +144,10 @@ class GameActivity : ComponentActivity() {
         weapon = weapons.getValue(Weapons.byName(intent.getStringExtra(EXTRA_WEAPON) ?: ""))
 
         val myId = UUID.randomUUID().toString().take(8)
-        game = Game(myId, name, outfit, Team.parse(intent.getStringExtra(EXTRA_TEAM)))
+        game = Game(
+            myId, name, outfit, Team.parse(intent.getStringExtra(EXTRA_TEAM)),
+            MatchSettings.decode(intent.getStringExtra(EXTRA_SETTINGS)), System.currentTimeMillis(),
+        )
         sfx = Sfx(this)
         transport = Transports.create(mode, this, room, myId)
         transport.start { wire -> main.post { onWire(wire) } }
@@ -149,10 +157,37 @@ class GameActivity : ComponentActivity() {
         startCamera()
         getSystemService(DisplayManager::class.java).registerDisplayListener(displayListener, main)
         main.post(tick)
+        startCompass()
+    }
+
+    // ---- compass (for showing where hits came from) -------------------------
+
+    /** Compass direction the camera points, 0..359, or -1 without a rotation sensor. */
+    @Volatile private var heading = -1
+    private var sensors: SensorManager? = null
+    private val compass = object : SensorEventListener {
+        private val r = FloatArray(9)
+        override fun onSensorChanged(e: SensorEvent) {
+            SensorManager.getRotationMatrixFromVector(r, e.values)
+            // The camera looks along the phone's -Z axis; turn that into east/north.
+            val east = -r[2]
+            val north = -r[5]
+            if (east * east + north * north < 0.01f) return // pointing straight up or down
+            heading = ((Math.toDegrees(kotlin.math.atan2(east, north).toDouble()) + 360) % 360).toInt()
+        }
+        override fun onAccuracyChanged(s: Sensor?, a: Int) {}
+    }
+
+    private fun startCompass() {
+        val sm = getSystemService(SensorManager::class.java) ?: return
+        val sensor = sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR) ?: return
+        sensors = sm
+        sm.registerListener(compass, sensor, SensorManager.SENSOR_DELAY_GAME)
     }
 
     override fun onDestroy() {
         main.removeCallbacksAndMessages(null)
+        sensors?.unregisterListener(compass)
         getSystemService(DisplayManager::class.java).unregisterDisplayListener(displayListener)
         send(Msg.Bye(game.me.id))
         // Give the goodbye a moment to leave before the connection closes.
@@ -275,7 +310,7 @@ class GameActivity : ComponentActivity() {
     private fun updateZoom(progress: Float) {
         val cam = camera ?: return
         val state = cam.cameraInfo.zoomState.value ?: return
-        val full = if (weapon.weapon == Weapons.RIFLE) RIFLE_ZOOM else PISTOL_ZOOM
+        val full = weapon.weapon.zoom
         val target = (1f + (full - 1f) * progress).coerceIn(state.minZoomRatio.coerceAtLeast(1f), state.maxZoomRatio)
         if (kotlin.math.abs(target - zoomNow) > 0.02f) {
             zoomNow = target
@@ -333,8 +368,14 @@ class GameActivity : ComponentActivity() {
         }
         // A slightly different pitch each shot sounds less robotic.
         val pitch = 0.94f + Random.nextFloat() * 0.12f
-        sfx.play(if (weapon.weapon == Weapons.RIFLE) Sfx.Sound.RIFLE else Sfx.Sound.PISTOL, rate = pitch)
-        sfx.vibrate(if (weapon.weapon == Weapons.RIFLE) 30 else 55)
+        val (sound, buzz) = when (weapon.weapon) {
+            Weapons.RIFLE -> Sfx.Sound.RIFLE to 30L
+            Weapons.SHOTGUN -> Sfx.Sound.SHOTGUN to 90L
+            Weapons.SNIPER -> Sfx.Sound.SNIPER to 110L
+            else -> Sfx.Sound.PISTOL to 55L
+        }
+        sfx.play(sound, rate = pitch)
+        sfx.vibrate(buzz)
         hud.state.muzzleAt = now
         if (weapon.ammo == 0) {
             weapon.startReload(now)
@@ -347,11 +388,17 @@ class GameActivity : ComponentActivity() {
         if (mode != Mode.PRACTICE && target == null) return
         if (game.isTeammate(target)) return // friendly fire is off
         val headshot = onHead(aim)
-        val damage = Weapons.damageFor(weapon.weapon, headshot)
+        val damage = Weapons.damageFor(
+            weapon.weapon,
+            headshot,
+            scoped = scopeProgress(now) >= 0.9f,
+            closeness = aim.body?.box?.let { Weapons.closeness(it.height()) } ?: 1f,
+            boosted = game.isBoosted(now),
+        )
         if (mode == Mode.PRACTICE) practiceHits++
         showHit(now, damage, headshot)
         if (target != null) {
-            send(Msg.Hit(game.me.id, target.id, damage, weapon.weapon.name, ++shotCounter, headshot))
+            send(Msg.Hit(game.me.id, target.id, damage, weapon.weapon.name, ++shotCounter, headshot, heading))
             game.predictHit(target.id, damage)
         }
     }
@@ -389,6 +436,12 @@ class GameActivity : ComponentActivity() {
             hud.state.hurtAt = now
             sfx.play(Sfx.Sound.HURT)
             sfx.vibrate(if (game.lastHitWasHeadshot) 220 else 130)
+            val from = game.lastHitHeading
+            if (from != null && heading >= 0 && game.lastHitAt == now) {
+                // The shooter faced me, so they stand in the opposite direction to where they looked.
+                hud.state.hitFromDeg = ((from + 180 - heading + 540) % 360 - 180).toFloat()
+                hud.state.hitFromAt = now
+            }
             if (game.lastHitWasHeadshot) addFeed("Headshot from ${game.nameOf((msg as Msg.Hit).from)}!", RED)
         }
         for (r in replies) send(r)
@@ -409,7 +462,7 @@ class GameActivity : ComponentActivity() {
                     val kills = game.me.kills
                     addFeed("You ▸ ${e.victim}", GOLD)
                     hud.state.banner = HudView.Banner(
-                        "ENEMY DOWN", "You eliminated ${e.victim} · $kills/${Game.KILLS_TO_WIN} kills", RED, now,
+                        "ENEMY DOWN", "You eliminated ${e.victim} · $kills/${game.rules().killsToWin} kills", RED, now,
                     )
                     sfx.play(Sfx.Sound.KILL)
                     sfx.vibrate(80)
@@ -422,6 +475,17 @@ class GameActivity : ComponentActivity() {
                 addFeed("${e.name} respawned", CYAN)
                 sfx.play(Sfx.Sound.BEEP, 0.35f, rate = 0.75f)
             }
+            is GameEvent.Streak -> if (e.isMe) {
+                hud.state.banner = HudView.Banner(
+                    e.title,
+                    "${e.count} kills in a row" + if (e.count >= 3) " · ON FIRE: +25% damage" else "",
+                    ORANGE, now,
+                )
+                sfx.play(Sfx.Sound.STREAK)
+                sfx.vibrate(150)
+            } else {
+                addFeed("${e.name}: ${e.title}!", ORANGE)
+            }
             is GameEvent.Rematch -> {
                 hud.state.matchEnd = null
                 findViewById<View>(R.id.playAgainButton).visibility = View.GONE
@@ -430,7 +494,7 @@ class GameActivity : ComponentActivity() {
                 feed.clear()
                 hud.state.banner = HudView.Banner(
                     "NEW MATCH",
-                    (if (e.isMe) "You started it" else "${e.by} started it") + " · first to ${Game.KILLS_TO_WIN} kills",
+                    (if (e.isMe) "You started it" else "${e.by} started it") + " · first to ${target()} kills",
                     GOLD, now,
                 )
                 sfx.play(Sfx.Sound.RESPAWN)
@@ -441,9 +505,9 @@ class GameActivity : ComponentActivity() {
                 triggerHeld = false
                 setScoped(false)
                 val sub = when {
-                    game.teamMatch && e.isMe -> "Your team reached ${Game.TEAM_KILLS_TO_WIN} kills!"
+                    game.teamMatch && e.isMe -> "Your team reached ${target()} kills!"
                     game.teamMatch -> "${e.winner} wins the match"
-                    e.isMe -> "You were first to ${Game.KILLS_TO_WIN} kills!"
+                    e.isMe -> "You were first to ${target()} kills!"
                     else -> "${e.winner} wins the match"
                 }
                 hud.state.matchEnd = HudView.MatchEnd(e.isMe, e.winner, now, sub)
@@ -457,6 +521,11 @@ class GameActivity : ComponentActivity() {
             }
         }
     }
+
+    /** Kills needed to win: per player, or per team in a team match. */
+    private fun target() = if (game.teamMatch) game.rules().teamKillsToWin else game.rules().killsToWin
+
+    private var shownRules: MatchSettings? = null
 
     private fun vibratePattern(pulses: List<Long>) {
         var at = 0L
@@ -537,14 +606,24 @@ class GameActivity : ComponentActivity() {
         val s = hud.state
         val me = game.me
         s.hp = me.hp
-        s.maxHp = Game.MAX_HP
+        s.maxHp = game.rules().maxHp
+        s.teamTarget = game.rules().teamKillsToWin
+        s.boost = (game.boostLeftMs(now) / Game.BOOST_MS.toFloat()).coerceIn(0f, 1f)
+        val rules = game.rules()
+        if (rules != shownRules) {
+            // Tell everyone when the room's rules come from someone else's lobby.
+            if (shownRules != null || game.host() !== game.me) {
+                addFeed("Rules: ${rules.killsToWin} kills · ${rules.respawnSec}s respawn · ${rules.maxHp} HP (${game.host().name})", GREY)
+            }
+            shownRules = rules
+        }
         s.myColor = colorOf(me)
         s.teamScores = if (game.teamMatch) Team.entries.map { it to game.teamKills(it) } else null
         s.weapon = weapon.weapon.name
         s.ammo = weapon.ammo
         s.mag = weapon.weapon.magSize
         s.reload = weapon.reloadProgress(now)
-        s.rifle = weapon.weapon == Weapons.RIFLE
+        s.gun = weapon.weapon.name.lowercase()
         s.scope = scopeProgress(now)
         updateZoom(s.scope)
         s.regenerating = game.isRegenerating(now)
@@ -601,7 +680,8 @@ class GameActivity : ComponentActivity() {
             }
             mode != Mode.PRACTICE && game.others().isEmpty() -> {
                 s.centerTitle = null
-                s.centerSub = "Waiting for players in room $room…"
+                val r = game.rules()
+                s.centerSub = "Waiting for players in room $room… · ${r.killsToWin} kills · ${r.respawnSec}s respawn · ${r.maxHp} HP"
             }
             else -> { s.centerTitle = null; s.centerSub = null }
         }

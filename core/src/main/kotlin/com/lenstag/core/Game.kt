@@ -9,6 +9,8 @@ sealed class GameEvent {
     data class Won(val winner: String, val isMe: Boolean) : GameEvent()
     /** A new match started: everyone back to 0 kills and full health. */
     data class Rematch(val by: String, val isMe: Boolean) : GameEvent()
+    /** Someone reached a kill streak worth announcing: "DOUBLE KILL", "RAMPAGE"... */
+    data class Streak(val name: String, val count: Int, val title: String, val isMe: Boolean) : GameEvent()
 }
 
 /** Sides in a team match. Teammates can't hurt each other. */
@@ -28,14 +30,18 @@ class Player(
     var name: String,
     var outfit: Outfit,
     var team: Team? = null,
+    var joinedAt: Long = 0,
+    var settings: MatchSettings = MatchSettings.DEFAULT,
 ) {
+    /** Kills since this player last died. */
+    var streak: Int = 0
     var hp: Int = Game.MAX_HP
     var kills: Int = 0
     var deaths: Int = 0
     var alive: Boolean = true
     var lastSeen: Long = 0
 
-    fun toHello(round: Int = 0) = Msg.Hello(id, name, outfit, hp, kills, deaths, alive, round, team)
+    fun toHello(round: Int = 0) = Msg.Hello(id, name, outfit, hp, kills, deaths, alive, round, team, joinedAt, settings)
 }
 
 /**
@@ -45,7 +51,14 @@ class Player(
  * victim's phone applies the damage and announces its own death. That keeps
  * the game working with no central server, over any connection.
  */
-class Game(myId: String, myName: String, myOutfit: Outfit, myTeam: Team? = null) {
+class Game(
+    myId: String,
+    myName: String,
+    myOutfit: Outfit,
+    myTeam: Team? = null,
+    mySettings: MatchSettings = MatchSettings.DEFAULT,
+    joinedAt: Long = 0,
+) {
     companion object {
         const val MAX_HP = 100
         const val RESPAWN_MS = 10_000L
@@ -58,9 +71,37 @@ class Game(myId: String, myName: String, myOutfit: Outfit, myTeam: Team? = null)
         const val REGEN_DELAY_MS = 5_000L
         /** ...at this many points per second. */
         const val REGEN_PER_SECOND = 10
+        /** How long the damage boost from a kill streak lasts. */
+        const val BOOST_MS = 10_000L
+
+        /** Names for kill streaks, by length. */
+        fun streakTitle(n: Int): String? = when (n) {
+            2 -> "DOUBLE KILL"
+            3 -> "TRIPLE KILL"
+            5 -> "RAMPAGE"
+            7 -> "UNSTOPPABLE"
+            10 -> "LEGENDARY"
+            else -> null
+        }
     }
 
-    val me = Player(myId, myName, myOutfit, myTeam)
+    val me = Player(myId, myName, myOutfit, myTeam, joinedAt, mySettings).also { it.hp = mySettings.maxHp }
+
+    /** The player whose lobby settings the room plays by: whoever opened the room first. */
+    fun host(): Player = allPlayers().minWith(compareBy<Player>({ it.joinedAt }, { it.id }))
+    fun rules(): MatchSettings = host().settings
+    private var appliedMaxHp = mySettings.maxHp
+
+    private var boostUntil = Long.MIN_VALUE / 2
+    /** On a streak of 3+: shots do extra damage for a while. */
+    fun isBoosted(now: Long) = me.alive && now < boostUntil
+    fun boostLeftMs(now: Long) = if (isBoosted(now)) boostUntil - now else 0L
+
+    /** Compass direction the shooter of my last hit was facing, and when it landed. */
+    var lastHitHeading: Int? = null
+        private set
+    var lastHitAt = Long.MIN_VALUE / 2
+        private set
 
     /** True when I'm on a team: team scores decide the match and friendly fire is off. */
     val teamMatch get() = me.team != null
@@ -74,7 +115,7 @@ class Game(myId: String, myName: String, myOutfit: Outfit, myTeam: Team? = null)
     fun result(): MatchResult? {
         val t = me.team
         if (t != null) {
-            val won = Team.entries.firstOrNull { teamKills(it) >= TEAM_KILLS_TO_WIN } ?: return null
+            val won = Team.entries.firstOrNull { teamKills(it) >= rules().teamKillsToWin } ?: return null
             return MatchResult(won.label, isMe = won == t, team = won)
         }
         return winner()?.let { MatchResult(it.name, isMe = it.id == me.id, team = null) }
@@ -104,7 +145,9 @@ class Game(myId: String, myName: String, myOutfit: Outfit, myTeam: Team? = null)
 
     private fun newRound(r: Int, now: Long) {
         round = r
-        me.hp = MAX_HP
+        me.hp = rules().maxHp
+        me.streak = 0
+        boostUntil = Long.MIN_VALUE / 2
         me.alive = true
         me.kills = 0
         me.deaths = 0
@@ -118,7 +161,8 @@ class Game(myId: String, myName: String, myOutfit: Outfit, myTeam: Team? = null)
         for (p in others.values) {
             p.kills = 0
             p.deaths = 0
-            p.hp = MAX_HP
+            p.streak = 0
+            p.hp = rules().maxHp
             p.alive = true
         }
     }
@@ -151,10 +195,10 @@ class Game(myId: String, myName: String, myOutfit: Outfit, myTeam: Team? = null)
         others[targetId]?.let { it.hp = (it.hp - damage).coerceAtLeast(0) }
     }
 
-    fun winner(): Player? = allPlayers().firstOrNull { it.kills >= KILLS_TO_WIN }
+    fun winner(): Player? = allPlayers().firstOrNull { it.kills >= rules().killsToWin }
     fun respawnInMs(now: Long): Long? = if (me.alive) null else (respawnAt - now).coerceAtLeast(0)
     fun isProtected(now: Long) = me.alive && now < protectedUntil
-    fun isRegenerating(now: Long) = me.alive && me.hp < MAX_HP && now - lastDamageAt >= REGEN_DELAY_MS
+    fun isRegenerating(now: Long) = me.alive && me.hp < rules().maxHp && now - lastDamageAt >= REGEN_DELAY_MS
 
     /** Handle an incoming message. Returns messages this phone must broadcast in reply. */
     fun receive(msg: Msg, now: Long): List<Msg> {
@@ -174,6 +218,8 @@ class Game(myId: String, myName: String, myOutfit: Outfit, myTeam: Team? = null)
                 p.name = msg.name
                 p.outfit = msg.outfit
                 p.team = msg.team
+                p.joinedAt = msg.joinedAt
+                p.settings = msg.settings
                 p.lastSeen = now
                 // A phone still showing the last match's results: keep it listed, ignore its old score.
                 if (msg.round < round) return emptyList()
@@ -190,10 +236,22 @@ class Game(myId: String, myName: String, myOutfit: Outfit, myTeam: Team? = null)
                 lastDamageAt = now
                 regenCarry = 0f
                 lastHitWasHeadshot = msg.headshot
+                if (msg.heading >= 0) {
+                    lastHitHeading = msg.heading
+                    lastHitAt = now
+                }
                 if (me.hp == 0) {
                     me.alive = false
                     me.deaths++
-                    respawnAt = now + RESPAWN_MS
+                    me.streak = 0
+                    boostUntil = Long.MIN_VALUE / 2
+                    others[msg.from]?.let { killer ->
+                        killer.streak++
+                        streakTitle(killer.streak)?.let { title ->
+                            events += GameEvent.Streak(killer.name, killer.streak, title, isMe = false)
+                        }
+                    }
+                    respawnAt = now + rules().respawnMs
                     killedBy = nameOf(msg.from)
                     events += GameEvent.Died(me.name, nameOf(msg.from), victimIsMe = true, killerIsMe = false)
                     return listOf(Msg.Died(me.id, msg.from, round), hello())
@@ -202,8 +260,16 @@ class Game(myId: String, myName: String, myOutfit: Outfit, myTeam: Team? = null)
             is Msg.Died -> {
                 if (msg.id == me.id) return emptyList() // my own death, already handled
                 if (msg.round != round) return emptyList() // from another match
-                if (msg.by == me.id) me.kills++
-                others[msg.id]?.let { it.alive = false; it.hp = 0 }
+                others[msg.id]?.let { it.alive = false; it.hp = 0; it.streak = 0 }
+                val killer = if (msg.by == me.id) me else others[msg.by]
+                if (killer != null) {
+                    if (killer === me) me.kills++
+                    killer.streak++
+                    streakTitle(killer.streak)?.let { title ->
+                        events += GameEvent.Streak(killer.name, killer.streak, title, isMe = killer === me)
+                    }
+                    if (killer === me && me.streak >= 3) boostUntil = now + BOOST_MS
+                }
                 events += GameEvent.Died(nameOf(msg.id), nameOf(msg.by), victimIsMe = false, killerIsMe = msg.by == me.id)
             }
             is Msg.Rematch -> if (msg.round > round) {
@@ -224,16 +290,22 @@ class Game(myId: String, myName: String, myOutfit: Outfit, myTeam: Team? = null)
             regenCarry += (now - from).coerceAtLeast(0) * REGEN_PER_SECOND / 1000f
             val whole = regenCarry.toInt()
             if (whole > 0) {
-                me.hp = (me.hp + whole).coerceAtMost(MAX_HP)
+                me.hp = (me.hp + whole).coerceAtMost(rules().maxHp)
                 regenCarry -= whole
             }
         } else {
             regenCarry = 0f
         }
         lastUpdate = now
+        // The host (and so the rules) can change when players join or leave.
+        val maxHp = rules().maxHp
+        if (maxHp != appliedMaxHp) {
+            if (me.alive && (me.hp >= appliedMaxHp || me.hp > maxHp)) me.hp = maxHp
+            appliedMaxHp = maxHp
+        }
         if (!me.alive && respawnAt in 0..now) {
             me.alive = true
-            me.hp = MAX_HP
+            me.hp = rules().maxHp
             respawnAt = -1
             protectedUntil = now + SPAWN_PROTECT_MS
             killedBy = null

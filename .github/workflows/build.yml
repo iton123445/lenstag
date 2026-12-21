@@ -27,8 +27,22 @@ jobs:
 
       # Opens the lobby and the game screen on a simulated phone, so a build
       # that would crash on start never gets published.
+      # The simulated phone (Robolectric) downloads a large Android jar from Maven
+      # the first time; keep it between runs and retry if the download hiccups.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('app/build.gradle.kts') }}
+          restore-keys: robolectric-
+
       - name: Test app screens start
-        run: ./gradlew :app:testReleaseUnitTest --no-daemon
+        run: |
+          for attempt in 1 2 3; do
+            ./gradlew :app:testReleaseUnitTest --no-daemon && exit 0
+            echo "App tests failed (attempt $attempt); retrying in case it was a download error"
+            sleep 15
+          done
+          exit 1
 
       - name: Build APK
         run: ./gradlew :app:assembleRelease --no-daemon

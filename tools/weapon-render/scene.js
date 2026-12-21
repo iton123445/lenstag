@@ -60,6 +60,40 @@ function finger(points, r, mat) {
   return g;
 }
 
+// ---- hands shared by the long guns -------------------------------------------
+
+/** Left hand wrapped under a handguard or pump centred at depth [hz], [dy] below the rifle's. */
+function supportHand(g, hz, dy) {
+  const h = new THREE.Group();
+  h.add(at(rbox(0.07, 0.03, 0.095, M.glove), -0.005, -0.045, hz, 0, 0.05));
+  for (let i = 0; i < 4; i++) {
+    const z = hz - 0.035 + i * 0.024;
+    h.add(finger([[-0.03, -0.05, z], [-0.045, -0.02, z], [-0.04, 0.012, z - 0.004], [-0.02, 0.03, z - 0.008]], 0.0105, i % 2 ? M.glove : M.gloveKnuckle));
+  }
+  h.add(finger([[0.025, -0.045, hz + 0.03], [0.04, -0.02, hz + 0.0], [0.035, 0.012, hz - 0.03]], 0.011, M.glove)); // thumb
+  h.add(limb([-0.005, -0.07, hz + 0.03], [-0.17, -0.3, 0.0], 0.034, 0.045, M.glove, false)); // wrist / forearm
+  h.add(limb([-0.05, -0.14, hz + 0.2], [-0.26, -0.43, 0.3], 0.052, 0.075, M.sleeve, false));
+  h.add(limb([-0.035, -0.11, hz + 0.14], [-0.06, -0.15, hz + 0.21], 0.05, 0.053, M.cuff, false));
+
+  h.position.y = dy;
+  g.add(h);
+}
+
+/** Right hand on a pistol grip at the back of the receiver, index finger by the trigger. */
+function triggerHand(g) {
+  g.add(at(rbox(0.062, 0.1, 0.075, M.glove), 0.008, -0.105, 0.005, -0.38));
+  for (let i = 0; i < 3; i++) {
+    const y = -0.095 - i * 0.026;
+    g.add(finger([[0.03, y, -0.02 - i * 0.008], [0.01, y - 0.004, -0.055 - i * 0.01], [-0.022, y - 0.006, -0.05 - i * 0.01]], 0.0105, M.gloveKnuckle));
+  }
+  g.add(finger([[0.03, -0.06, -0.03], [0.022, -0.065, -0.07], [0.004, -0.075, -0.085]], 0.01, M.glove)); // index finger
+  g.add(finger([[-0.03, -0.055, 0.01], [-0.035, -0.035, -0.04], [-0.032, -0.02, -0.07]], 0.011, M.glove)); // thumb
+  g.add(limb([0.02, -0.15, 0.04], [0.16, -0.36, 0.34], 0.036, 0.046, M.glove, false));
+  g.add(limb([0.07, -0.22, 0.14], [0.24, -0.46, 0.5], 0.055, 0.08, M.sleeve, false));
+  g.add(limb([0.055, -0.2, 0.11], [0.075, -0.23, 0.155], 0.05, 0.055, M.cuff, false));
+
+}
+
 // ---- rifle -------------------------------------------------------------------
 // Gun-local axes: x right, y up, -z forward (towards the target). z = 0 is the
 // back of the receiver.
@@ -115,29 +149,8 @@ function buildRifle() {
   g.add(at(new THREE.Mesh(new THREE.CircleGeometry(0.022, 32), M.glass), 0, 0.083, sz - 0.01));
   g.add(at(new THREE.Mesh(new THREE.SphereGeometry(0.0013, 12, 12), M.redDot), 0, 0.083, sz - 0.009));
 
-  // Support hand around the handguard (left hand)
-  const hz = -0.52;
-  g.add(at(rbox(0.07, 0.03, 0.095, M.glove), -0.005, -0.045, hz, 0, 0.05));
-  for (let i = 0; i < 4; i++) {
-    const z = hz - 0.035 + i * 0.024;
-    g.add(finger([[-0.03, -0.05, z], [-0.045, -0.02, z], [-0.04, 0.012, z - 0.004], [-0.02, 0.03, z - 0.008]], 0.0105, i % 2 ? M.glove : M.gloveKnuckle));
-  }
-  g.add(finger([[0.025, -0.045, hz + 0.03], [0.04, -0.02, hz + 0.0], [0.035, 0.012, hz - 0.03]], 0.011, M.glove)); // thumb
-  g.add(limb([-0.005, -0.07, hz + 0.03], [-0.17, -0.3, 0.0], 0.034, 0.045, M.glove, false)); // wrist / forearm
-  g.add(limb([-0.05, -0.14, hz + 0.2], [-0.26, -0.43, 0.3], 0.052, 0.075, M.sleeve, false));
-  g.add(limb([-0.035, -0.11, hz + 0.14], [-0.06, -0.15, hz + 0.21], 0.05, 0.053, M.cuff, false));
-
-  // Trigger hand around the grip (right hand)
-  g.add(at(rbox(0.062, 0.1, 0.075, M.glove), 0.008, -0.105, 0.005, -0.38));
-  for (let i = 0; i < 3; i++) {
-    const y = -0.095 - i * 0.026;
-    g.add(finger([[0.03, y, -0.02 - i * 0.008], [0.01, y - 0.004, -0.055 - i * 0.01], [-0.022, y - 0.006, -0.05 - i * 0.01]], 0.0105, M.gloveKnuckle));
-  }
-  g.add(finger([[0.03, -0.06, -0.03], [0.022, -0.065, -0.07], [0.004, -0.075, -0.085]], 0.01, M.glove)); // index finger
-  g.add(finger([[-0.03, -0.055, 0.01], [-0.035, -0.035, -0.04], [-0.032, -0.02, -0.07]], 0.011, M.glove)); // thumb
-  g.add(limb([0.02, -0.15, 0.04], [0.16, -0.36, 0.34], 0.036, 0.046, M.glove, false));
-  g.add(limb([0.07, -0.22, 0.14], [0.24, -0.46, 0.5], 0.055, 0.08, M.sleeve, false));
-  g.add(limb([0.055, -0.2, 0.11], [0.075, -0.23, 0.155], 0.05, 0.055, M.cuff, false));
+  supportHand(g, -0.52, 0);
+  triggerHand(g);
 
   return { group: g, muzzle: new THREE.Vector3(0, -0.004, -0.97), pose: { x: 0, y: -0.15, z: -0.22, yaw: 0, roll: 0, pitch: 0.06 },
     // Aiming down sights: the eye looks through the centre of the red-dot glass.
@@ -191,6 +204,69 @@ function buildPistol() {
     sight: new THREE.Vector3(0, 0.0445, 0.001), eyeRelief: 0.25 };
 }
 
+// ---- shotgun -------------------------------------------------------------------
+function buildShotgun() {
+  const g = new THREE.Group();
+  g.add(at(rbox(0.05, 0.065, 0.26, M.metal), 0, 0.0, -0.12));                // receiver
+  g.add(at(rbox(0.006, 0.022, 0.07, M.hole, 0.002), 0.026, 0.008, -0.13));   // ejection port
+  g.add(at(tube(0.014, 0.014, 0.62, M.metalDark), 0, 0.014, -0.56));         // barrel
+  g.add(at(tube(0.012, 0.012, 0.42, M.metal), 0, -0.022, -0.46));            // magazine tube
+  g.add(at(tube(0.015, 0.015, 0.02, M.metalDark), 0, -0.022, -0.68));        // tube cap
+  g.add(at(new THREE.Mesh(new THREE.CircleGeometry(0.009, 20), M.hole), 0, 0.014, -0.871)); // bore
+  // Pump: ribbed wooden forend
+  g.add(at(tube(0.028, 0.028, 0.17, M.wood, 20), 0, -0.016, -0.44));
+  for (let i = 0; i < 7; i++) g.add(at(new THREE.Mesh(new THREE.TorusGeometry(0.028, 0.0025, 6, 24), M.wood), 0, -0.016, -0.37 - i * 0.022));
+  // Sights: brass bead at the muzzle, notch on the receiver
+  g.add(at(rbox(0.006, 0.022, 0.012, M.metalDark, 0.002), 0, 0.032, -0.84));
+  g.add(at(new THREE.Mesh(new THREE.SphereGeometry(0.0038, 14, 14), new THREE.MeshStandardMaterial({ color: 0xd9b45a, metalness: 0.9, roughness: 0.25 })), 0, 0.044, -0.84));
+  for (const x of [-0.009, 0.009]) g.add(at(rbox(0.006, 0.014, 0.012, M.metalDark, 0.002), x, 0.038, -0.02));
+  // Grip, trigger, guard
+  g.add(at(rbox(0.033, 0.12, 0.048, M.polymer), 0, -0.11, -0.02, -0.38));
+  g.add(at(rbox(0.006, 0.026, 0.008, M.metal, 0.002), 0, -0.068, -0.075, -0.3));
+  g.add(at(rbox(0.008, 0.006, 0.07, M.metalDark, 0.002), 0, -0.088, -0.07));
+  // Shells in a side saddle
+  for (let i = 0; i < 4; i++) g.add(at(tube(0.0085, 0.0085, 0.05, new THREE.MeshStandardMaterial({ color: 0xb3261e, roughness: 0.5 })), -0.035, 0.0, -0.06 - i * 0.022, Math.PI / 2, 0, 0));
+  supportHand(g, -0.44, -0.012);
+  triggerHand(g);
+  return { group: g, muzzle: new THREE.Vector3(0, 0.014, -0.88), pose: { x: 0, y: -0.15, z: -0.2, yaw: 0, roll: 0, pitch: 0.06 },
+    sight: new THREE.Vector3(0, 0.05, -0.02), eyeRelief: 0.34 };
+}
+
+// ---- sniper rifle --------------------------------------------------------------
+function buildSniper() {
+  const g = new THREE.Group();
+  g.add(at(rbox(0.048, 0.055, 0.34, M.metal), 0, 0, -0.16));                 // receiver
+  g.add(at(rbox(0.046, 0.04, 0.3, M.polymer), 0, -0.042, -0.15));            // stock body
+  g.add(at(tube(0.03, 0.033, 0.32, M.polymer, 10), 0, -0.01, -0.47));        // handguard
+  g.add(at(tube(0.012, 0.013, 0.5, M.metalDark), 0, -0.004, -0.83));         // long barrel
+  g.add(at(rbox(0.04, 0.03, 0.07, M.metal), 0, -0.004, -1.1));               // muzzle brake
+  for (const x of [-0.021, 0.021]) g.add(at(rbox(0.004, 0.018, 0.04, M.hole, 0.001), x, -0.004, -1.1));
+  // Bolt handle sticking out to the right
+  g.add(limb([0.024, 0.012, -0.04], [0.07, -0.01, -0.03], 0.006, 0.006, M.metal, false));
+  g.add(at(new THREE.Mesh(new THREE.SphereGeometry(0.013, 16, 16), M.metalDark), 0.075, -0.012, -0.03));
+  g.add(at(rbox(0.03, 0.08, 0.07, M.polymer), 0, -0.1, -0.2));               // box magazine
+  g.add(at(rbox(0.033, 0.12, 0.048, M.polymer), 0, -0.11, -0.02, -0.38));    // grip
+  g.add(at(rbox(0.006, 0.026, 0.008, M.metal, 0.002), 0, -0.07, -0.075, -0.3));
+  g.add(at(rbox(0.008, 0.006, 0.07, M.metalDark, 0.002), 0, -0.09, -0.07));
+  // Scope: rings, tube, turrets, objective bell and eyepiece
+  const sy = 0.09;
+  for (const z of [-0.08, -0.25]) g.add(at(rbox(0.03, 0.06, 0.02, M.metalDark), 0, 0.055, z));
+  g.add(at(tube(0.017, 0.017, 0.26, M.metalDark, 28), 0, sy, -0.17));
+  g.add(at(tube(0.034, 0.018, 0.09, M.metalDark, 28), 0, sy, -0.34));
+  g.add(at(tube(0.034, 0.034, 0.03, M.metal, 28), 0, sy, -0.395));
+  g.add(at(tube(0.02, 0.026, 0.07, M.metalDark, 28), 0, sy, -0.02));
+  g.add(at(new THREE.Mesh(new THREE.CircleGeometry(0.031, 32), M.glass), 0, sy, -0.411));
+  g.add(at(tube(0.012, 0.012, 0.03, M.metal, 16), 0, sy + 0.025, -0.17, Math.PI / 2));
+  g.add(at(tube(0.012, 0.012, 0.03, M.metal, 16), 0.025, sy, -0.17, 0, 0, Math.PI / 2));
+  supportHand(g, -0.47, -0.006);
+  triggerHand(g);
+  return { group: g, muzzle: new THREE.Vector3(0, -0.004, -1.14), pose: { x: 0, y: -0.2, z: -0.3, yaw: 0, roll: 0, pitch: 0.07 },
+    // Aiming: eye right behind the eyepiece. The app covers this with a full scope view.
+    sight: new THREE.Vector3(0, sy, 0.015), eyeRelief: 0.06 };
+}
+
+const BUILDERS = { rifle: () => buildRifle(), pistol: () => buildPistol(), shotgun: () => buildShotgun(), sniper: () => buildSniper() };
+
 export function renderWeapon(name, width, height, background, ads = false) {
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -225,7 +301,7 @@ export function renderWeapon(name, width, height, background, ads = false) {
   scene.add(rim);
   scene.add(new THREE.HemisphereLight(0xdfe8f0, 0x3a3530, 0.6));
 
-  const w = name === 'rifle' ? buildRifle() : buildPistol();
+  const w = BUILDERS[name]();
   const holder = new THREE.Group();
   holder.add(w.group);
   w.group.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });

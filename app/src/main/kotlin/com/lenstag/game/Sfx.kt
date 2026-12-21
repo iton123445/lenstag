@@ -45,6 +45,8 @@ class Sfx(context: Context) {
         HEARTBEAT, BEEP,
         /** End of the match: a fanfare for the winner, a falling tune for everyone else. */
         VICTORY, DEFEAT,
+        /** The two new guns, and the fanfare for a kill streak. */
+        SHOTGUN, SNIPER, STREAK,
     }
 
     private val pool = SoundPool.Builder()
@@ -130,6 +132,22 @@ class Sfx(context: Context) {
         Sound.SWAP -> mix(scale(lowNoise(0.18f, 0.6f, 20f), 0.5f), click(0.14f, 1700f, 0.04f))
         Sound.HEARTBEAT -> mix(sweep(0.16f, 70f, 40f, 22f), delay(scale(sweep(0.16f, 65f, 38f, 22f), 0.7f), 0.24f))
         Sound.BEEP -> bell(880f, 0.15f, 18f)
+        Sound.SHOTGUN -> mix(
+            gunshot(crackMs = 7f, bodyDecay = 11f, thumpHz = 65f, tail = 0.5f, lengthSec = 0.75f),
+            // Pump: back then forward.
+            delay(scale(click(0f, 900f, 0.05f), 0.7f), 0.5f),
+            delay(scale(click(0f, 1300f, 0.05f), 0.8f), 0.62f),
+        )
+        Sound.SNIPER -> mix(
+            gunshot(crackMs = 2.5f, bodyDecay = 15f, thumpHz = 75f, tail = 0.7f, lengthSec = 1.1f),
+            // Bolt cycling after the shot.
+            delay(scale(click(0f, 1600f, 0.04f), 0.6f), 0.7f),
+            delay(scale(click(0f, 2100f, 0.04f), 0.6f), 0.85f),
+        )
+        Sound.STREAK -> mix(
+            concat(bell(659f, 0.08f, 12f), bell(784f, 0.08f, 12f), bell(988f, 0.08f, 12f), bell(1319f, 0.5f, 4f)),
+            scale(sweep(0.4f, 120f, 50f, 6f), 0.6f),
+        )
         Sound.VICTORY -> concat(
             bell(523f, 0.11f, 12f), bell(523f, 0.11f, 12f), bell(523f, 0.11f, 12f),
             mix(bell(659f, 0.3f, 6f), scale(bell(1319f, 0.3f, 8f), 0.3f)),

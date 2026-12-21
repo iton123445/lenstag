@@ -65,7 +65,7 @@ class LaunchTest {
             hud.draw(canvas)
         }
         s.reload = 0.5f
-        s.rifle = false
+        s.gun = "pistol"
         hud.draw(canvas)
         s.scope = 0f
         s.teamScores = listOf(com.lenstag.core.Team.RED to 7, com.lenstag.core.Team.BLUE to 4)
@@ -120,6 +120,29 @@ class LaunchTest {
         org.junit.Assert.assertEquals(2, hud.state.teamScores?.size)
         org.junit.Assert.assertTrue(hud.state.status.startsWith("Blue team"))
         controller.pause().stop().destroy()
+    }
+
+    @Test fun shotgunAndSniperStartAndDraw() {
+        for (gun in listOf(com.lenstag.core.Weapons.SHOTGUN, com.lenstag.core.Weapons.SNIPER)) {
+            val intent = gameIntent(Mode.PRACTICE, gun.name)
+                .putExtra(GameActivity.EXTRA_SETTINGS, com.lenstag.core.MatchSettings(5, 5, 200).encode())
+            val controller = Robolectric.buildActivity(GameActivity::class.java, intent)
+            controller.setup()
+            val a = controller.get()
+            a.findViewById<android.view.View>(R.id.scopeButton).performClick()
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(600))
+            val hud = a.findViewById<HudView>(R.id.hud)
+            org.junit.Assert.assertEquals(gun.name.lowercase(), hud.state.gun)
+            org.junit.Assert.assertEquals(200, hud.state.maxHp)
+            val now = android.os.SystemClock.elapsedRealtime()
+            hud.state.hitFromDeg = 120f
+            hud.state.hitFromAt = now
+            hud.state.boost = 0.5f
+            hud.state.muzzleAt = now - 10
+            hud.layout(0, 0, 1600, 800)
+            hud.draw(Canvas(Bitmap.createBitmap(1600, 800, Bitmap.Config.ARGB_8888)))
+            controller.pause().stop().destroy()
+        }
     }
 
     @Test fun lobbyStarts() {

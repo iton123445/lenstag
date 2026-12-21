@@ -22,6 +22,9 @@ sealed class Msg {
         val round: Int = 0,
         /** Red or Blue in a team match; null when playing free-for-all. */
         val team: Team? = null,
+        /** When this player opened the room (wall clock). The earliest sets the rules. */
+        val joinedAt: Long = 0,
+        val settings: MatchSettings = MatchSettings.DEFAULT,
     ) : Msg()
 
     /**
@@ -35,6 +38,8 @@ sealed class Msg {
         val weapon: String,
         val shot: Int = 0,
         val headshot: Boolean = false,
+        /** Compass direction the shooter faced, 0..359, or -1 if the phone has no compass. */
+        val heading: Int = -1,
     ) : Msg()
 
     /** Victim -> everyone: "I was eliminated by [by]". */
@@ -57,11 +62,11 @@ sealed class Msg {
                 is Hello -> listOf(
                     "hello", msg.id, msg.name, msg.outfit.encode(), msg.hp.toString(),
                     msg.kills.toString(), msg.deaths.toString(), if (msg.alive) "1" else "0", msg.round.toString(),
-                    msg.team?.name.orEmpty(),
+                    msg.team?.name.orEmpty(), msg.joinedAt.toString(), msg.settings.encode(),
                 )
                 is Hit -> listOf(
                     "hit", msg.from, msg.to, msg.damage.toString(), msg.weapon, msg.shot.toString(),
-                    if (msg.headshot) "1" else "0",
+                    if (msg.headshot) "1" else "0", msg.heading.toString(),
                 )
                 is Died -> listOf("died", msg.id, msg.by, msg.round.toString())
                 is Rematch -> listOf("again", msg.id, msg.round.toString())
@@ -80,15 +85,19 @@ sealed class Msg {
                 val room = dec(p[2])
                 val f = p.drop(3).map(::dec)
                 val msg: Msg? = when (p[1]) {
-                    "hello" -> if (f.size in 7..9) {
+                    "hello" -> if (f.size in 7..11) {
                         Hello(
                             f[0], f[1], Outfit.decode(f[2]) ?: return null,
                             f[3].toInt(), f[4].toInt(), f[5].toInt(), f[6] == "1",
                             f.getOrNull(7)?.toInt() ?: 0,
                             Team.parse(f.getOrNull(8)),
+                            f.getOrNull(9)?.toLong() ?: 0,
+                            MatchSettings.decode(f.getOrNull(10)),
                         )
                     } else null
-                    "hit" -> if (f.size == 6) Hit(f[0], f[1], f[2].toInt(), f[3], f[4].toInt(), f[5] == "1") else null
+                    "hit" -> if (f.size == 6 || f.size == 7) {
+                        Hit(f[0], f[1], f[2].toInt(), f[3], f[4].toInt(), f[5] == "1", f.getOrNull(6)?.toInt() ?: -1)
+                    } else null
                     "died" -> if (f.size == 2 || f.size == 3) Died(f[0], f[1], f.getOrNull(2)?.toInt() ?: 0) else null
                     "again" -> if (f.size == 2) Rematch(f[0], f[1].toInt()) else null
                     "bye" -> if (f.size == 1) Bye(f[0]) else null

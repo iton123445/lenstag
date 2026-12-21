@@ -16,6 +16,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import com.lenstag.core.MatchSettings
 import com.lenstag.core.Team
 import com.lenstag.core.Weapons
 import com.lenstag.game.net.Mode
@@ -29,6 +30,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var weaponGroup: RadioGroup
     private lateinit var modeGroup: RadioGroup
     private lateinit var teamGroup: RadioGroup
+    private lateinit var killsGroup: RadioGroup
+    private lateinit var respawnGroup: RadioGroup
+    private lateinit var hpGroup: RadioGroup
     /** What to do once the camera permission is granted. */
     private var afterPermission: () -> Unit = {}
 
@@ -74,7 +78,14 @@ class MainActivity : ComponentActivity() {
 
         nameInput.setText(prefs.getString("name", ""))
         roomInput.setText(prefs.getString("room", ""))
-        weaponGroup.check(if (prefs.getString("weapon", "") == Weapons.RIFLE.name) R.id.weaponRifle else R.id.weaponPistol)
+        weaponGroup.check(weaponIds.entries.first { it.value == Weapons.byName(prefs.getString("weapon", "") ?: "") }.key)
+        val saved = MatchSettings.decode(prefs.getString("settings", null))
+        killsGroup = findViewById(R.id.killsGroup)
+        respawnGroup = findViewById(R.id.respawnGroup)
+        hpGroup = findViewById(R.id.hpGroup)
+        killsGroup.check(killIds.entries.firstOrNull { it.value == saved.killsToWin }?.key ?: R.id.kills10)
+        respawnGroup.check(respawnIds.entries.firstOrNull { it.value == saved.respawnSec }?.key ?: R.id.respawn10)
+        hpGroup.check(hpIds.entries.firstOrNull { it.value == saved.maxHp }?.key ?: R.id.hp100)
         modeGroup.check(
             when (prefs.getString("mode", "")) {
                 Mode.LAN.name -> R.id.modeLan
@@ -176,6 +187,22 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val weaponIds = mapOf(
+        R.id.weaponPistol to Weapons.PISTOL,
+        R.id.weaponRifle to Weapons.RIFLE,
+        R.id.weaponShotgun to Weapons.SHOTGUN,
+        R.id.weaponSniper to Weapons.SNIPER,
+    )
+    private val killIds = mapOf(R.id.kills5 to 5, R.id.kills10 to 10, R.id.kills20 to 20)
+    private val respawnIds = mapOf(R.id.respawn5 to 5, R.id.respawn10 to 10, R.id.respawn15 to 15)
+    private val hpIds = mapOf(R.id.hp100 to 100, R.id.hp150 to 150, R.id.hp200 to 200)
+
+    private fun selectedSettings() = MatchSettings(
+        killIds[killsGroup.checkedRadioButtonId] ?: 10,
+        respawnIds[respawnGroup.checkedRadioButtonId] ?: 10,
+        hpIds[hpGroup.checkedRadioButtonId] ?: 100,
+    )
+
     private fun selectedTeam(): Team? = when (teamGroup.checkedRadioButtonId) {
         R.id.teamRed -> Team.RED
         R.id.teamBlue -> Team.BLUE
@@ -207,7 +234,8 @@ class MainActivity : ComponentActivity() {
         prefs.edit()
             .putString("name", nameInput.text.toString().trim())
             .putString("room", roomInput.text.toString().trim())
-            .putString("weapon", if (weaponGroup.checkedRadioButtonId == R.id.weaponRifle) Weapons.RIFLE.name else Weapons.PISTOL.name)
+            .putString("weapon", (weaponIds[weaponGroup.checkedRadioButtonId] ?: Weapons.PISTOL).name)
+            .putString("settings", selectedSettings().encode())
             .putString("mode", mode.name)
             .putString("team", selectedTeam()?.name.orEmpty())
             .apply()
@@ -242,6 +270,7 @@ class MainActivity : ComponentActivity() {
                 .putExtra(GameActivity.EXTRA_WEAPON, prefs.getString("weapon", Weapons.PISTOL.name))
                 .putExtra(GameActivity.EXTRA_MODE, selectedMode().name)
                 .putExtra(GameActivity.EXTRA_TEAM, selectedTeam()?.name)
+                .putExtra(GameActivity.EXTRA_SETTINGS, selectedSettings().encode())
                 .putExtra(GameActivity.EXTRA_ROOM, roomInput.text.toString().trim().uppercase()),
         )
     }

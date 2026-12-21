@@ -52,6 +52,8 @@ android {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
             it.systemProperty("robolectric.dependency.repo.url", "https://repo1.maven.org/maven2")
+            // ./gradlew :app:testReleaseUnitTest -PlobbyShot=/path/lobby.png saves a picture of the lobby.
+            (project.findProperty("lobbyShot") as String?)?.let { p -> it.systemProperty("lobbyShot", p) }
         }
     }
     packaging {

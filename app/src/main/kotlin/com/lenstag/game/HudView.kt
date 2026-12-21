@@ -43,7 +43,17 @@ class HudView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
         var regenerating = false
         var myColor = Color.WHITE
         var weapon = ""
-        var rifle = false
+        /** Which gun is in hand: "pistol", "rifle", "shotgun" or "sniper". */
+        var gun = "pistol"
+        /** Any long gun (held with both hands at the shoulder). */
+        val rifle get() = gun != "pistol"
+        /** 1 = streak damage boost just started, falling to 0 as it runs out; 0 = no boost. */
+        var boost = 0f
+        /** Where the last shot that hit me came from, in degrees from straight ahead (clockwise), and when. */
+        var hitFromDeg: Float? = null
+        var hitFromAt = 0L
+        /** Kills a team needs, for the team score box. */
+        var teamTarget = 15
         /** 0 = gun at the hip, 1 = aiming down the sights. */
         var scope = 0f
         var ammo = 0
@@ -97,6 +107,16 @@ class HudView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
 
     private val pistolPath = buildPistol()
     private val riflePath = buildRifle()
+    private val shotgunPath = buildShotgun()
+    private val sniperPath = buildSniper()
+
+    /** Small side-view outline of the gun in hand, and the width of its box. */
+    private fun iconFor(s: State): Pair<Path, Float> = when (s.gun) {
+        "rifle" -> riflePath to 200f
+        "shotgun" -> shotgunPath to 200f
+        "sniper" -> sniperPath to 200f
+        else -> pistolPath to 100f
+    }
     private val bulletPath = buildBullet()
     private val heartPath = buildHeart()
 
@@ -107,12 +127,12 @@ class HudView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
 
     private fun loadGunArt(): Map<String, GunArt> = runCatching {
         val json = JSONObject(context.assets.open("weapons/weapons.json").bufferedReader().use { it.readText() })
-        listOf("rifle", "pistol").mapNotNull { name ->
+        listOf("rifle", "pistol", "shotgun", "sniper").mapNotNull { name ->
             val bmp = context.assets.open("weapons/$name.webp").use { BitmapFactory.decodeStream(it) } ?: return@mapNotNull null
             val info = json.getJSONObject(name)
             val m = info.getJSONArray("muzzle")
             val ads = runCatching { context.assets.open("weapons/${name}_ads.webp").use { BitmapFactory.decodeStream(it) } }.getOrNull()
-            val adsY = info.optJSONArray("adsMuzzle")?.getDouble(1)?.toFloat() ?: 0.6f
+            val adsY = info.optJSONArray("adsMuzzle")?.getDouble(1)?.toFloat() ?: m.getDouble(1).toFloat()
             name to GunArt(bmp, m.getDouble(0).toFloat(), m.getDouble(1).toFloat(), ads, adsY)
         }.toMap()
     }.getOrDefault(emptyMap())
@@ -139,6 +159,7 @@ class HudView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
         drawWeapon(canvas, s, w, h, now)
         if (s.scope < 0.6f) drawCrosshair(canvas, s, w / 2, h / 2, now) else drawScopeReticle(canvas, s, w, h, now)
         drawPopups(canvas, s, w / 2, h / 2, now)
+        drawHitDirection(canvas, s, w, h, now)
         drawHealth(canvas, s, now)
         drawAmmo(canvas, s, now)
         drawScoreboard(canvas, s, w)
@@ -329,13 +350,14 @@ class HudView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
     // ---- weapon picture -----------------------------------------------------------
 
     private fun drawWeapon(canvas: Canvas, s: State, w: Float, h: Float, now: Long) {
-        val art = gunArt[if (s.rifle) "rifle" else "pistol"] ?: return drawWeaponShape(canvas, s, w, h, now)
+        val art = gunArt[s.gun] ?: return drawWeaponShape(canvas, s, w, h, now)
         // The picture is a full 16:9 first-person frame with the gun at the bottom centre:
         // fit it to the screen height and centre it.
         val ih = h
         val iw = ih * art.bitmap.width / art.bitmap.height
         val sinceShot = (now - s.muzzleAt).toFloat()
-        val kickMs = if (s.rifle) 90f else 150f
+        val kickMs = when (s.gun) { "rifle" -> 90f; "shotgun" -> 260f; "sniper" -> 320f; else -> 150f }
+        val kick = when (s.gun) { "rifle" -> 1f; "shotgun" -> 2.6f; "sniper" -> 2.2f; else -> 1.6f }
         val recoil = if (sinceShot < kickMs) sin((1f - sinceShot / kickMs) * Math.PI / 2).toFloat() else 0f
         val reload = s.reload
         val dip = if (reload != null) sin(reload * Math.PI).toFloat() else 0f
@@ -346,11 +368,11 @@ class HudView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
         val swayY = cos(now / 450.0).toFloat() * 2.5f * dp
 
         val left = (w - iw) / 2 + swayX
-        val top = h - ih + swayY + recoil * (if (s.rifle) 10f else 18f) * dp + dip * h * 0.35f + raise * h * 0.6f
+        val top = h - ih + swayY + recoil * 11f * kick * dp + dip * h * 0.35f + raise * h * 0.6f
         canvas.save()
         // Pivot around the bottom centre: the gun kicks up and tilts on reload.
-        canvas.rotate(-recoil * (if (s.rifle) 1.5f else 4f) + dip * 18f, w / 2, h)
-        val k = if (art.ads != null) s.scope else 0f
+        canvas.rotate(-recoil * 1.6f * kick + dip * 18f, w / 2, h)
+        val k = s.scope
         if (k < 1f) {
             // Hip picture slides down and fades as the gun comes up to the eye.
             val drop = k * h * 0.25f
@@ -374,7 +396,7 @@ class HudView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
             val muzzleY = art.muzzleY + (art.adsMuzzleY - art.muzzleY) * k
             val my = top + muzzleY * ih - recoil * 4 * dp
             val a = 1f - sinceShot / 60f
-            val r = (if (s.rifle) 34f else 42f) * dp * (0.8f + 0.4f * a)
+            val r = (when (s.gun) { "rifle" -> 34f; "shotgun" -> 60f; "sniper" -> 52f; else -> 42f }) * dp * (0.8f + 0.4f * a)
             fill.shader = RadialGradient(
                 mx, my, r,
                 intArrayOf(Color.argb((255 * a).toInt(), 255, 255, 225), Color.argb((210 * a).toInt(), 255, 170, 40), Color.TRANSPARENT),
@@ -397,6 +419,7 @@ class HudView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
     /** While aimed: a glowing red dot for the rifle's sight, a dark ring round the edges for both guns. */
     private fun drawScopeReticle(canvas: Canvas, s: State, w: Float, h: Float, now: Long) {
         val a = ((s.scope - 0.6f) / 0.4f).coerceIn(0f, 1f)
+        if (s.gun == "sniper") return drawSniperScope(canvas, s, w, h, now, a)
         fill.shader = RadialGradient(
             w / 2, h / 2, max(w, h) * 0.62f,
             intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, Color.argb((150 * a).toInt(), 0, 0, 0)),
@@ -411,7 +434,7 @@ class HudView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
             s.onTarget -> Color.rgb(255, 60, 60)
             else -> Color.rgb(255, 40, 40)
         }
-        if (s.rifle) {
+        if (s.gun == "rifle") {
             fill.shader = RadialGradient(
                 cx, cy, 9 * dp,
                 intArrayOf(withAlpha(color, (255 * a).toInt()), withAlpha(color, (90 * a).toInt()), Color.TRANSPARENT),
@@ -438,10 +461,94 @@ class HudView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
         }
     }
 
+    /** Full-screen sniper scope: black all round a round lens, fine crosshair with range marks. */
+    private fun drawSniperScope(canvas: Canvas, s: State, w: Float, h: Float, now: Long, a: Float) {
+        val cx = w / 2
+        val cy = h / 2
+        val r = h * 0.47f
+        val mask = Path().apply {
+            fillType = Path.FillType.EVEN_ODD
+            addRect(0f, 0f, w, h, Path.Direction.CW)
+            addCircle(cx, cy, r, Path.Direction.CW)
+        }
+        fill.color = Color.argb((255 * a).toInt(), 0, 0, 0)
+        canvas.drawPath(mask, fill)
+        // Lens edge: dark rim fading inwards.
+        fill.shader = RadialGradient(
+            cx, cy, r,
+            intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, Color.argb((200 * a).toInt(), 0, 0, 0)),
+            floatArrayOf(0f, 0.85f, 1f), Shader.TileMode.CLAMP,
+        )
+        canvas.drawCircle(cx, cy, r, fill)
+        fill.shader = null
+        val color = when {
+            s.onHead -> Color.rgb(255, 214, 0)
+            s.onTarget -> Color.rgb(255, 60, 60)
+            else -> Color.BLACK
+        }
+        // Thick outer posts, thin lines towards the middle.
+        stroke.color = withAlpha(Color.BLACK, (230 * a).toInt())
+        stroke.strokeWidth = 5 * dp
+        canvas.drawLine(cx - r, cy, cx - r * 0.35f, cy, stroke)
+        canvas.drawLine(cx + r * 0.35f, cy, cx + r, cy, stroke)
+        canvas.drawLine(cx, cy + r * 0.35f, cx, cy + r, stroke)
+        stroke.color = withAlpha(color, (230 * a).toInt())
+        stroke.strokeWidth = 1.5f * dp
+        canvas.drawLine(cx - r * 0.35f, cy, cx + r * 0.35f, cy, stroke)
+        canvas.drawLine(cx, cy - r, cx, cy + r * 0.35f, stroke)
+        fill.color = withAlpha(color, (230 * a).toInt())
+        for (i in 1..4) {
+            val d = r * 0.08f * i
+            canvas.drawCircle(cx - d, cy, 2 * dp, fill)
+            canvas.drawCircle(cx + d, cy, 2 * dp, fill)
+            canvas.drawCircle(cx, cy + d, 2 * dp, fill)
+        }
+        fill.color = withAlpha(Color.rgb(255, 40, 40), (255 * a).toInt())
+        canvas.drawCircle(cx, cy, 2.5f * dp, fill)
+        if (now - s.hitMarkerAt < 220 || now - s.headMarkerAt < 300) {
+            stroke.color = if (now - s.headMarkerAt < 300) Color.rgb(255, 82, 82) else Color.WHITE
+            stroke.strokeWidth = 3 * dp
+            val i = 14 * dp
+            val o = 26 * dp
+            canvas.drawLine(cx - o, cy - o, cx - i, cy - i, stroke)
+            canvas.drawLine(cx + o, cy - o, cx + i, cy - i, stroke)
+            canvas.drawLine(cx - o, cy + o, cx - i, cy + i, stroke)
+            canvas.drawLine(cx + o, cy + o, cx + i, cy + i, stroke)
+        }
+        stroke.strokeWidth = 3 * dp
+    }
+
+    /** Red arc round the crosshair pointing to where the last hit came from. */
+    private fun drawHitDirection(canvas: Canvas, s: State, w: Float, h: Float, now: Long) {
+        val deg = s.hitFromDeg ?: return
+        val age = now - s.hitFromAt
+        if (age > 1600) return
+        val a = 1f - age / 1600f
+        val cx = w / 2
+        val cy = h / 2
+        val r = min(w, h) * 0.3f
+        canvas.save()
+        canvas.rotate(deg, cx, cy)
+        stroke.color = Color.argb((230 * a).toInt(), 255, 40, 40)
+        stroke.strokeWidth = 7 * dp
+        stroke.strokeCap = Paint.Cap.ROUND
+        canvas.drawArc(cx - r, cy - r, cx + r, cy + r, -90f - 22f, 44f, false, stroke)
+        stroke.strokeCap = Paint.Cap.BUTT
+        fill.color = Color.argb((230 * a).toInt(), 255, 40, 40)
+        val tip = Path().apply {
+            moveTo(cx, cy - r - 22 * dp)
+            lineTo(cx - 12 * dp, cy - r - 6 * dp)
+            lineTo(cx + 12 * dp, cy - r - 6 * dp)
+            close()
+        }
+        canvas.drawPath(tip, fill)
+        canvas.restore()
+        stroke.strokeWidth = 3 * dp
+    }
+
     /** Fallback when the gun pictures can't be loaded: a flat side-view outline. */
     private fun drawWeaponShape(canvas: Canvas, s: State, w: Float, h: Float, now: Long) {
-        val path = if (s.rifle) riflePath else pistolPath
-        val unitW = if (s.rifle) 200f else 100f
+        val (path, unitW) = iconFor(s)
         val targetW = if (s.rifle) min(w * 0.42f, h * 0.95f) else min(w * 0.22f, h * 0.48f)
         val scale = targetW / unitW
 
@@ -506,7 +613,7 @@ class HudView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
         ammoText.textSize = 26 * dp
         text.textAlign = Paint.Align.CENTER
         text.textSize = 11 * dp
-        canvas.drawText("first to ${com.lenstag.core.Game.TEAM_KILLS_TO_WIN}", w / 2, y + boxH + 13 * dp, text)
+        canvas.drawText("first to ${s.teamTarget}", w / 2, y + boxH + 13 * dp, text)
         text.textSize = 15 * dp
         text.textAlign = Paint.Align.LEFT
         return boxH + 20 * dp
@@ -713,14 +820,26 @@ class HudView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
 
         // Small weapon icon + name.
         canvas.save()
+        val (iconPath, unitW) = iconFor(s)
         val iconW = if (s.rifle) 64 * dp else 34 * dp
-        val unitW = if (s.rifle) 200f else 100f
         canvas.translate(x, y)
         canvas.scale(iconW / unitW, iconW / unitW)
         fill.color = Color.WHITE
-        canvas.drawPath(if (s.rifle) riflePath else pistolPath, fill)
+        canvas.drawPath(iconPath, fill)
         canvas.restore()
         canvas.drawText(s.weapon, x + iconW + 8 * dp, y + 16 * dp, text)
+        if (s.boost > 0f) {
+            // Kill streak boost: label plus a bar running down.
+            val bx = x + iconW + 8 * dp + text.measureText(s.weapon) + 12 * dp
+            val pulse = 0.75f + 0.25f * sin(now / 120.0).toFloat()
+            text.color = Color.argb((255 * pulse).toInt(), 255, 145, 0)
+            text.isFakeBoldText = true
+            canvas.drawText("ON FIRE +25%", bx, y + 16 * dp, text)
+            text.isFakeBoldText = false
+            text.color = Color.WHITE
+            fill.color = Color.rgb(255, 145, 0)
+            canvas.drawRect(bx, y + 21 * dp, bx + 100 * dp * s.boost, y + 24 * dp, fill)
+        }
 
         // Bullet icon + count.
         val ay = y + 30 * dp
@@ -814,6 +933,31 @@ class HudView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
         moveTo(62f, 4f); lineTo(112f, 4f); lineTo(116f, 2f); lineTo(116f, 12f); lineTo(112f, 10f); lineTo(62f, 10f); close()
         moveTo(70f, 10f); lineTo(76f, 10f); lineTo(76f, 14f); lineTo(70f, 14f); close()
         moveTo(98f, 10f); lineTo(104f, 10f); lineTo(104f, 14f); lineTo(98f, 14f); close()
+    }
+
+    /** Side view of a pump shotgun facing right, in a 200 x 60 box. */
+    private fun buildShotgun() = Path().apply {
+        moveTo(0f, 22f); lineTo(40f, 17f); lineTo(46f, 19f); lineTo(46f, 33f); lineTo(32f, 34f); lineTo(4f, 44f); lineTo(0f, 40f); close()
+        moveTo(44f, 15f); lineTo(100f, 15f); lineTo(100f, 33f); lineTo(44f, 33f); close() // receiver
+        moveTo(98f, 17f); lineTo(198f, 17f); lineTo(198f, 23f); lineTo(98f, 23f); close() // barrel
+        moveTo(98f, 25f); lineTo(178f, 25f); lineTo(178f, 30f); lineTo(98f, 30f); close() // magazine tube
+        moveTo(118f, 23f); lineTo(156f, 23f); lineTo(156f, 33f); lineTo(118f, 33f); close() // pump
+        moveTo(58f, 33f); lineTo(72f, 33f); lineTo(68f, 54f); lineTo(56f, 54f); close() // grip
+        moveTo(193f, 13f); lineTo(197f, 13f); lineTo(197f, 17f); lineTo(193f, 17f); close() // bead
+    }
+
+    /** Side view of a scoped sniper rifle facing right, in a 200 x 60 box. */
+    private fun buildSniper() = Path().apply {
+        moveTo(0f, 24f); lineTo(36f, 20f); lineTo(46f, 22f); lineTo(46f, 34f); lineTo(30f, 36f); lineTo(4f, 46f); lineTo(0f, 42f); close()
+        moveTo(44f, 20f); lineTo(112f, 20f); lineTo(112f, 32f); lineTo(44f, 32f); close() // receiver
+        moveTo(110f, 22f); lineTo(140f, 22f); lineTo(140f, 31f); lineTo(110f, 31f); close() // handguard
+        moveTo(138f, 24f); lineTo(194f, 24f); lineTo(194f, 28f); lineTo(138f, 28f); close() // barrel
+        moveTo(192f, 22f); lineTo(200f, 22f); lineTo(200f, 30f); lineTo(192f, 30f); close() // brake
+        moveTo(56f, 32f); lineTo(70f, 32f); lineTo(66f, 52f); lineTo(54f, 52f); close() // grip
+        moveTo(80f, 32f); lineTo(92f, 32f); lineTo(92f, 44f); lineTo(80f, 44f); close() // magazine
+        moveTo(58f, 8f); lineTo(104f, 8f); lineTo(112f, 4f); lineTo(112f, 16f); lineTo(104f, 13f); lineTo(58f, 13f); lineTo(52f, 15f); lineTo(52f, 6f); close() // scope
+        moveTo(66f, 13f); lineTo(72f, 13f); lineTo(72f, 20f); lineTo(66f, 20f); close()
+        moveTo(92f, 13f); lineTo(98f, 13f); lineTo(98f, 20f); lineTo(92f, 20f); close()
     }
 
     /** A bullet standing up, in a 10 x 20 box. */
